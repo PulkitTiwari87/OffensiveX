@@ -962,7 +962,11 @@ def main(
         args = parser.parse_args(arguments)
     except SystemExit as exc:
         return EXIT_OK if exc.code in (0, None) else EXIT_USAGE
-    client = client_factory() if client_factory else httpx.Client(timeout=30.0)
+    client = (
+        client_factory()
+        if client_factory
+        else httpx.Client(timeout=httpx.Timeout(30.0, read=300.0))
+    )
     api = Api(client, args.api_url)
     try:
         return int(args.func(api, args))

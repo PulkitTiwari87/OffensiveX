@@ -88,3 +88,12 @@ disallow_untyped_defs = true
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
+
+# Optional ML extra: these libraries ship no stubs, and features.py is shared with the research notebooks.
+[[tool.mypy.overrides]]
+module = ["pandas", "joblib", "sklearn", "sklearn.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "offensivex.ml_advisory.features"
+disallow_untyped_defs = false

@@ -88,6 +88,32 @@ def test_requesting_capability_outside_toolset_is_rejected_before_registry_is_to
     registry.execute.assert_not_called()
 
 
+def test_step_without_capability_is_fed_back_not_fatal_and_nothing_executes() -> None:
+    # A malformed step (a weaker model forgot the capability) is a formatting slip, not a
+    # scope violation: the model gets a chance to correct itself within max_turns.
+    llm = _ScriptedLLMProvider(
+        [
+            AgentStep(action="call_tool", request={}),
+            AgentStep(action="finish", output={"summary": "recovered"}),
+        ]
+    )
+    registry = MagicMock()
+    agent_session = AgentSession(
+        MagicMock(),
+        definition=_definition(),
+        llm_provider=llm,
+        tool_registry=registry,
+        assessment=MagicMock(),
+        agent_run=_bare_agent_run(),
+    )
+
+    result = agent_session.run()
+
+    assert result.output.summary == "recovered"
+    assert result.turns_used == 2
+    registry.execute.assert_not_called()
+
+
 def test_finish_with_output_violating_schema_raises_contract_error() -> None:
     llm = _ScriptedLLMProvider([AgentStep(action="finish", output={"wrong_field": "nope"})])
     agent_session = AgentSession(

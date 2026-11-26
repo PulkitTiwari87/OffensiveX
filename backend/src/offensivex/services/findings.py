@@ -18,7 +18,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from offensivex.core.errors import NotFoundError
+from offensivex.core.errors import NotFoundError, OffensiveXError
 from offensivex.db import models
 from offensivex.db.transitions import assert_valid_transition
 from offensivex.services.assessments import get_assessment
@@ -63,14 +63,25 @@ def get_finding(session: Session, finding_id: UUID) -> models.Finding:
     return finding
 
 
+class EvidenceRequiredError(OffensiveXError):
+    status_code = 422
+    title = "Evidence required"
+
+
 def override_finding_status(
     session: Session, *, finding_id: UUID, new_status: models.FindingStatus
 ) -> models.Finding:
-    """The explicit analyst override. Only enforces the state machine
-    (`offensivex.db.transitions`) — see module docstring for the known
-    auth/audit gap."""
+    """The explicit analyst override. Enforces the state machine
+    (`offensivex.db.transitions`) and that nothing becomes CONFIRMED
+    without at least one evidence item (docs/data/findings.md); see the
+    module docstring for where permission and audit are enforced."""
     finding = get_finding(session, finding_id)
     assert_valid_transition(finding.status, new_status)
+    if new_status is models.FindingStatus.CONFIRMED and not finding.evidence:
+        raise EvidenceRequiredError(
+            "A finding with no evidence cannot be confirmed. "
+            "Run an investigation that records evidence first."
+        )
     finding.status = new_status
     session.flush()
     return finding

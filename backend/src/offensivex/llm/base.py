@@ -110,6 +110,7 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
             max_retries=retries,
             max_output_tokens=max_out,
             max_prompt_chars=max_prompt,
+            reasoning_effort=settings.llm_reasoning_effort,
         )
     if settings.llm_provider == "gemini":
         raise LLMConfigurationError(

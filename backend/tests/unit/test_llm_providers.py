@@ -335,6 +335,21 @@ def _completion(content: Any, finish: str = "stop") -> httpx.Response:
     )
 
 
+@pytest.mark.parametrize("effort", [None, "none"])
+def test_openai_compat_sends_reasoning_effort_only_when_configured(effort: str | None) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _completion(json.dumps({"verdict": "ok", "score": 1}))
+
+    _ask(_openai(handler, reasoning_effort=effort), prompt="hi")
+
+    body = json.loads(seen[0].content)
+    assert body.get("reasoning_effort") == effort
+    assert ("reasoning_effort" in body) is (effort is not None)
+
+
 def test_openai_compat_sends_json_schema_request_and_parses_reply() -> None:
     seen: list[httpx.Request] = []
 

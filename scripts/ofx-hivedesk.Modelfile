@@ -1,0 +1,11 @@
+# Tuned local model for the OffensiveX demo (RTX 4060 8 GB). Create with:
+#   ollama create ofx-hivedesk -f scripts/ofx-hivedesk.Modelfile
+# num_ctx 8192: the default 32768 reserves VRAM for a KV cache the agents never fill.
+# num_batch 512: the base model ships num_batch 32, which makes prompt processing slow.
+# num_gpu 40: measured sweet spot (~6 tok/s vs ~3.6 at the default split); more layers spill into
+#   shared memory and get slower, fewer leave speed on the table. Re-measure on other GPUs.
+FROM hivedesk-local:latest
+PARAMETER num_ctx 8192
+PARAMETER num_batch 512
+PARAMETER num_gpu 40
+PARAMETER temperature 0.2

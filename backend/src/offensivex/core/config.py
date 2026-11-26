@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_max_output_tokens: int = Field(default=2048, ge=64, le=16384)
+    # Sent as `reasoning_effort` on OpenAI-compatible requests when set ("none" switches off the
+    # hidden thinking tokens of reasoning models such as local Qwen3.x: ~10x faster, same endpoint).
+    llm_reasoning_effort: str | None = Field(
+        default=None, pattern="^(none|minimal|low|medium|high)$"
+    )
     # A prompt larger than this is refused before it is sent (token-spend bound).
     llm_max_prompt_chars: int = Field(default=60000, ge=1000)
 

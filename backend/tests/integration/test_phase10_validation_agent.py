@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from offensivex.agents.investigation import run_investigation_agent
 from offensivex.agents.runtime import AgentStep
 from offensivex.agents.validation import ValidationNotEnabledError, run_validation_agent
 from offensivex.core.config import Settings
@@ -335,6 +336,62 @@ def test_analyst_override_confirms_a_finding_via_patch(session: Session) -> None
     response = client.patch(f"/api/v1/findings/{finding.id}/status", json={"status": "rejected"})
     assert response.status_code == 200
     assert response.json()["status"] == "rejected"
+
+
+def test_analyst_cannot_confirm_a_finding_that_has_no_evidence(session: Session) -> None:
+    """Guardrail: no CONFIRMED without evidence. A failed Investigation run is the
+    real way a finding ends up INVESTIGATING with none."""
+    assessment, finding = _make_investigating_finding(
+        session, "http://localhost:1/", validation_enabled=False
+    )
+    finding.status = models.FindingStatus.DISCOVERED
+    session.flush()
+    with pytest.raises(IndexError):  # the provider fails before any re-check runs
+        run_investigation_agent(
+            session,
+            llm_provider=_ScriptedLLMProvider([]),
+            tool_registry=ToolRegistry(allow_private_targets=True),
+            assessment=assessment,
+            agent_run=_agent_run(session, assessment),
+            finding=finding,
+        )
+    assert finding.status is models.FindingStatus.INVESTIGATING
+    assert session.query(models.Evidence).filter_by(finding_id=finding.id).count() == 0
+    session.commit()
+
+    api_settings = Settings(
+        environment="test",
+        secret_key="test-secret-key-not-used-for-anything-real",
+        database_url=session.get_bind().engine.url.render_as_string(hide_password=False),
+    )
+    client = authenticated_client(api_settings)
+    url = f"/api/v1/findings/{finding.id}/status"
+
+    refused = client.patch(url, json={"status": "confirmed"})
+    assert refused.status_code == 422
+    assert refused.json()["title"] == "Evidence required"
+    assert client.get(f"/api/v1/findings/{finding.id}").json()["status"] == "investigating"
+
+    execution = models.ToolExecution(
+        agent_run_id=_agent_run(session, assessment).id,
+        tool_name="synthetic",
+        capability="security_header_scan",
+        scope_decision=models.ScopeDecision.ALLOWED,
+    )
+    session.add(execution)
+    session.flush()
+    session.add(
+        models.Evidence(
+            finding_id=finding.id,
+            kind=models.EvidenceKind.REQUEST_RESPONSE,
+            tool_execution_id=execution.id,
+            excerpt="synthetic: header still missing",
+        )
+    )
+    session.commit()
+    accepted = client.patch(url, json={"status": "confirmed"})
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "confirmed"
 
 
 def test_analyst_override_rejects_invalid_transition(session: Session) -> None:

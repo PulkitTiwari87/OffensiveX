@@ -1,6 +1,6 @@
 # Evidence Model
 
-Status: PLANNED
+Status: PARTIAL (rows are written and cited; `artifact_ref` and several kinds are not built — see [../roadmap/current-status.md](../roadmap/current-status.md))
 Related: [../security/evidence.md](../security/evidence.md) · [findings.md](findings.md)
 
 ## Fields

@@ -45,6 +45,7 @@ class OpenAICompatProvider(StructuredProvider):
         max_prompt_chars: int,
         base_url: str | None = None,
         http_client: httpx.Client | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         super().__init__(
             model=model,
@@ -57,6 +58,7 @@ class OpenAICompatProvider(StructuredProvider):
         self._url = (base_url or _DEFAULT_OPENAI_URL).rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = http_client or httpx.Client(timeout=self._timeout)
+        self._reasoning_effort = reasoning_effort
 
     def _complete(
         self, prompt: str, json_schema: dict[str, Any], schema_name: str
@@ -78,6 +80,8 @@ class OpenAICompatProvider(StructuredProvider):
                 "json_schema": {"name": schema_name, "schema": json_schema, "strict": False},
             },
         }
+        if self._reasoning_effort:
+            payload["reasoning_effort"] = self._reasoning_effort
         try:
             response = self._http.post(self._url, json=payload, headers=self._headers)
         except httpx.TimeoutException as exc:

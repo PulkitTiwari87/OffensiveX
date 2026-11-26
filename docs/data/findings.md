@@ -27,7 +27,7 @@ Explained in full in [../security/vulnerability-discovery.md](../security/vulner
 
 ## Confidence and evidence
 
-Every finding carries a `confidence` (how sure the *current* evidence makes OffensiveX, distinct from any one observation's own confidence) and must have ≥ 1 linked `Evidence` item once it leaves `DISCOVERED` (see [evidence-model.md](evidence-model.md)). A finding with no evidence cannot be `CONFIRMED` — enforced in the data model, not only by convention, unchanged from the original design.
+Every finding carries a `confidence` (how sure the *current* evidence makes OffensiveX, distinct from any one observation's own confidence) and must have ≥ 1 linked `Evidence` item once it leaves `DISCOVERED` (see [evidence-model.md](evidence-model.md)). A finding with no evidence cannot be `CONFIRMED` — enforced in code on both paths (the Validation Agent writes evidence before it can return a verdict; the analyst override refuses without it), not by a database constraint.
 
 ## Canonical fields (carried over from the original finding model, still applicable)
 

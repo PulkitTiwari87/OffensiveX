@@ -223,6 +223,18 @@ class AgentSession:
                     self._validate_output_hook(output)
                 return AgentRunResult(output=output, turns_used=turn)
 
+            if step.capability is None:
+                # A malformed step (no capability named), not a scope violation: tell the
+                # model and let it correct itself, bounded by max_turns.
+                history.append(
+                    {
+                        "capability": None,
+                        "request": step.request,
+                        "error": "invalid step: call_tool needs a 'capability' from your toolset",
+                    }
+                )
+                continue
+
             if step.capability not in self._definition.allowed_capabilities:
                 raise ToolsetMembershipError(
                     f"Agent {self._definition.agent_type.value!r} requested capability "

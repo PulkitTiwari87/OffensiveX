@@ -104,6 +104,29 @@ def test_full_lifecycle_discovered_to_reported(session: Session) -> None:
     finding.status = models.FindingStatus.SUSPECTED
     session.flush()
     finding.status = models.FindingStatus.INVESTIGATING
+    run = models.AgentRun(
+        assessment_id=assessment.id,
+        agent_type=models.AgentType.INVESTIGATION,
+        status=models.AgentRunStatus.QUEUED,
+    )
+    session.add(run)
+    session.flush()
+    execution = models.ToolExecution(
+        agent_run_id=run.id,
+        tool_name="synthetic",
+        capability="security_header_scan",
+        scope_decision=models.ScopeDecision.ALLOWED,
+    )
+    session.add(execution)
+    session.flush()
+    session.add(
+        models.Evidence(
+            finding_id=finding.id,
+            kind=models.EvidenceKind.REQUEST_RESPONSE,
+            tool_execution_id=execution.id,
+            excerpt="synthetic: header still missing",
+        )
+    )
     session.flush()
 
     override_finding_status(
