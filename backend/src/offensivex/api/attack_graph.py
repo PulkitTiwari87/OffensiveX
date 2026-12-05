@@ -25,6 +25,23 @@ router = APIRouter(
 )
 
 
+class HopNode(BaseModel):
+    node_id: UUID
+    asset: str
+    access_level: str
+
+
+class Hop(BaseModel):
+    edge_id: UUID
+    source: HopNode
+    destination: HopNode
+    relationship: models.AttackRelationship
+    evidence_level: models.EvidenceLevel
+    rule_id: str | None
+    finding_id: UUID | None
+    mitre_attack: list[str] = []
+
+
 class AttackPathResponse(BaseModel):
     id: UUID
     entry_node_id: UUID
@@ -33,6 +50,7 @@ class AttackPathResponse(BaseModel):
     path_risk: float | None
     evidence_level: models.EvidenceLevel
     rules_version: str | None
+    hops: list[Hop] = []
 
     model_config = {"from_attributes": True}
 
@@ -41,5 +59,12 @@ class AttackPathResponse(BaseModel):
 def list_attack_paths(
     assessment_id: UUID,
     session: Annotated[Session, Depends(get_db_session)],
-) -> list[models.AttackPath]:
-    return attack_graph_service.list_attack_paths(session, assessment_id=assessment_id)
+) -> list[AttackPathResponse]:
+    paths = attack_graph_service.list_attack_paths(session, assessment_id=assessment_id)
+    hops = attack_graph_service.list_hops(session, assessment_id=assessment_id, paths=paths)
+    return [
+        AttackPathResponse.model_validate(path).model_copy(
+            update={"hops": [Hop.model_validate(hop) for hop in hops[path.id]]}
+        )
+        for path in paths
+    ]

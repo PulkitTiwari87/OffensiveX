@@ -20,7 +20,7 @@ public/private set rejects the whole resolution, it is not quietly filtered):
    authorized the name).
 4. Anything else — loopback, private, link-local, unspecified, multicast,
    reserved, carrier-grade NAT, documentation ranges, and IPv6 forms that embed
-   such an IPv4 (`::ffff:a.b.c.d`, NAT64, 6to4) — is allowed only if the
+   such an IPv4 (mapped, translated, compatible, NAT64, 6to4) — is allowed only if the
    deployment permits private targets (`OFFENSIVEX_ALLOW_PRIVATE_TARGETS`) AND
    the scope *explicitly* covers that address: an include `cidr` rule matching it
    (with the port), or the destination was that exact IP literal, or the
@@ -56,6 +56,8 @@ METADATA_ADDRESSES: frozenset[IPAddress] = frozenset(
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
+_TRANSLATED = ipaddress.ip_network("::ffff:0:0:0/96")
+_COMPATIBLE = ipaddress.ip_network("::/96")
 
 
 class NetworkPolicyError(Exception):
@@ -94,6 +96,9 @@ def _embedded_ipv4(address: IPAddress) -> ipaddress.IPv4Address | None:
         return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
     if address in _SIX_TO_FOUR:
         return ipaddress.IPv4Address((int(address) >> 80) & 0xFFFFFFFF)
+    # IPv4-translated, and IPv4-compatible (`::` and `::1` are not wrappers).
+    if address in _TRANSLATED or (address in _COMPATIBLE and int(address) > 1):
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
     return None
 
 
@@ -117,8 +122,11 @@ def is_public_address(address: IPAddress) -> bool:
 
 
 def _is_loopback(address: IPAddress) -> bool:
-    embedded = _embedded_ipv4(address)
-    return address.is_loopback or (embedded is not None and embedded.is_loopback)
+    # Only the IPv4-mapped form is the IPv4 itself; other wrappers are routed
+    # elsewhere and get no loopback exemption.
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped.is_loopback
+    return address.is_loopback
 
 
 def _is_loopback_name(host: str) -> bool:
@@ -153,6 +161,10 @@ def check_resolved_addresses(
                 "these are never contacted."
             )
         excluded_by = find_exclusion(str(address), context.rules, port)
+        # An excluded IPv4 stays excluded when answered as mapped, NAT64 or 6to4.
+        embedded = _embedded_ipv4(address)
+        if excluded_by is None and embedded is not None:
+            excluded_by = find_exclusion(str(embedded), context.rules, port)
         if excluded_by is not None:
             raise NetworkPolicyError(
                 f"{host!r} resolves to {address}, which exclude rule "

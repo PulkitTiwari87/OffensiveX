@@ -71,6 +71,9 @@ class SecurityHeaderScanAdapter:
         probe_plan = replace(self._http_probe.plan(plan.request), network=plan.network)
         return self._http_probe.run(probe_plan)
 
+    def retained(self, raw_artifact: bytes) -> bytes:
+        return self._http_probe.retained(raw_artifact)
+
     def parse(self, raw_artifact: bytes) -> ParsedResult:
         probe_result = self._http_probe.parse(raw_artifact)
         present = {key.lower() for key in probe_result.data.get("headers", {})}

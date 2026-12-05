@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
@@ -51,3 +52,19 @@ def test_configured_logger_emits_json_and_redacts(capsys: pytest.CaptureFixture[
     assert payload["password"] == "***REDACTED***"
     assert payload["user_id"] == 42
     assert "hunter2" not in captured.out
+
+
+@pytest.mark.parametrize(
+    "name", ["botocore.endpoint", "botocore.auth", "boto3", "s3transfer", "urllib3.connectionpool"]
+)
+def test_debug_level_does_not_reach_the_http_libraries(name: str) -> None:
+    # Their records skip `redact_sensitive_data` and carry the AWS session token.
+    root = logging.getLogger()
+    before = root.level
+    try:
+        configure_logging("DEBUG")
+        root.setLevel(logging.DEBUG)
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
+    finally:
+        configure_logging("INFO")
+        root.setLevel(before)

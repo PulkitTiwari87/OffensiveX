@@ -1,0 +1,12 @@
+# Default rules stay on. The only exception is the local-only placeholder
+# password of the throwaway dev/CI database, in the two files that declare it.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local-only placeholder dev database password"
+targetRules = ["generic-password"]
+condition = "AND"
+paths = ['''^\.github/workflows/ci\.yml$''', '''^docker-compose\.yml$''']
+regexTarget = "secret"
+regexes = ['''^offensivex$''']

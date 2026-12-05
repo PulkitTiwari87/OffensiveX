@@ -1,6 +1,6 @@
 # Evidence
 
-Status: PLANNED
+Status: PARTIAL — what is built is in [../data/evidence-model.md](../data/evidence-model.md#what-is-built); the table below also lists kinds that are not.
 Related: [../data/evidence-model.md](../data/evidence-model.md) · [../agents/investigation-agent.md](../agents/investigation-agent.md)
 
 ## The principle
@@ -22,7 +22,7 @@ This has been a project rule since before the agent-architecture pivot (Guardrai
 | Browser observations | DOM state, console errors observed during automation | Browser automation |
 | Validation results | The specific check run and its pass/fail evidence | Validation Agent |
 
-Every evidence item is content-addressed (stored with a hash) and linked to the specific tool call / agent run that produced it, so a report claim can always be traced back to exactly the bytes that justified it. Full field-level detail is in [../data/evidence-model.md](../data/evidence-model.md).
+Every evidence item is linked to the specific tool call that produced it, whose record holds the hash of the raw result. For the web checks a copy of the parts that may be kept is also stored by its own hash (ADR-037); it is not the full raw bytes. Full field-level detail is in [../data/evidence-model.md](../data/evidence-model.md).
 
 ## Evidence is attached as it happens, not reconstructed afterward
 

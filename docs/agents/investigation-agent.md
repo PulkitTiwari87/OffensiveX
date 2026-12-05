@@ -1,6 +1,6 @@
 # Investigation Agent
 
-Status: PLANNED
+Status: IMPLEMENTED; real-model evidence in [../roadmap/agent-evaluation.md](../roadmap/agent-evaluation.md)
 Related: [../data/findings.md](../data/findings.md) · [../data/observations.md](../data/observations.md) · [../agents/validation-agent.md](validation-agent.md)
 
 ## Purpose
@@ -15,6 +15,8 @@ Candidate findings at `DISCOVERED`, their supporting observations/evidence, and 
 
 Read-only re-checks only: re-probe, re-request, inspect previously collected artifacts. No capability marked `requires_validation_mode`, no write/execution capability.
 
+Built today: routing by finding `source`. `security_header_scan`, `cookie_flag_scan`, `tls_certificate_scan` and `cors_scan` findings are each re-checked only with their own scan, on their own endpoint. Any other source (`cve_version_match` in particular) is refused before any status change, LLM call or tool call. A response that cannot tell (for example a non-2xx where only absence would clear it) neither confirms nor clears the condition. `tls_configuration_scan` and `zap_passive_scan` findings are also routed to their own scan; their re-checks can only observe the condition, never clear it, and one re-check serves every finding with the same URL.
+
 ## Outputs
 
 Findings moved `DISCOVERED → SUSPECTED → INVESTIGATING`, with reasoning and any additional evidence attached. A finding the agent cannot meaningfully narrow down stays `SUSPECTED` rather than being forced to a conclusion — see [../data/findings.md](../data/findings.md) for the full lifecycle.
@@ -23,7 +25,7 @@ Findings moved `DISCOVERED → SUSPECTED → INVESTIGATING`, with reasoning and 
 
 1. Read the candidate finding and its evidence.
 2. Decide whether the existing evidence is already strong enough to warrant validation, needs one or more additional **read-only** checks, or is too weak to pursue further (in which case the finding is left `SUSPECTED`, visibly, rather than silently dropped).
-3. Every claim the agent writes into a finding's notes must cite the specific evidence it is based on — the same evidence-grounding discipline the original LLM-analysis design required (Guardrail §5), now applied to an agent's intermediate reasoning, not only to the final report text.
+3. Every claim the agent writes into a finding's notes must cite the specific evidence it is based on — the same evidence-grounding discipline the original LLM-analysis design required (Guardrail §5), now applied to an agent's intermediate reasoning, not only to the final report text. Enforced as `cited_evidence_ids`: it must include the evidence of the re-check the conclusion rests on and name only this finding's evidence, or the run fails (ADR-036). The free-text notes themselves are not checked sentence by sentence.
 4. Recommends (but does not itself trigger) whether a finding is a good candidate for the Validation Agent; the orchestrator decides whether to actually schedule validation, based on whether validation mode is enabled for the assessment.
 
 ## Data produced

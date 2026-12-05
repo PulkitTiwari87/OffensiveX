@@ -1,6 +1,6 @@
 # Validation Agent
 
-Status: PLANNED
+Status: IMPLEMENTED; real-model evidence in [../roadmap/agent-evaluation.md](../roadmap/agent-evaluation.md)
 Related: [../security/validation.md](../security/validation.md) · [../data/findings.md](../data/findings.md) · [../architecture/security-boundary.md](../architecture/security-boundary.md)
 
 ## Purpose
@@ -14,6 +14,8 @@ A single `SUSPECTED`/`INVESTIGATING` finding, its evidence, and — critically �
 ## Tools
 
 A narrow, per-finding-class, non-destructive confirmation check (e.g. a single inert request that proves a condition exists without exfiltrating data or changing state). The exact check is determined by the finding's class/rule, not chosen freely by the agent — the agent decides *whether and when* to run the applicable check, not *what the check does*.
+
+Built today: one check per source, `security_header_validation_check`, `cookie_flag_validation_check`, `tls_certificate_validation_check`, `cors_validation_check`, plus one each for the TLS configuration and ZAP passive findings (`tools/adapters/tls_configuration_validation.py`, `zap_passive_validation.py`), which can confirm but never reject. `cve_version_match` findings have none and are refused.
 
 ## Outputs
 

@@ -148,7 +148,8 @@ def test_connects_to_the_validated_address_and_sends_the_original_host_header(la
     assert connector.calls == [("127.0.0.1", server.port)]  # an IP literal, never the name
     assert result.data["pinned_ip"] == "127.0.0.1"
     assert result.data["status_code"] == 200
-    assert result.data["body_excerpt"] == "hello from the lab"
+    assert raw.endswith(b"hello from the lab")
+    assert "body_excerpt" not in result.data
     assert server.seen[0]["Host"] == f"{LAB_NAME}:{server.port}"  # original name + port
 
 
@@ -158,6 +159,7 @@ class _FakeSocket:
     def __init__(self, peer: tuple[str, int]) -> None:
         self._peer = peer
         self.sent: list[bytes] = []
+        self._reply = b"HTTP/1.1 200 OK\r\n\r\n"
         self.closed = False
 
     def getpeername(self) -> tuple[str, int]:
@@ -166,8 +168,12 @@ class _FakeSocket:
     def sendall(self, data: bytes) -> None:
         self.sent.append(data)
 
+    def settimeout(self, _seconds: float) -> None:
+        pass
+
     def recv(self, _n: int) -> bytes:
-        return b""
+        reply, self._reply = self._reply, b""
+        return reply
 
     def close(self) -> None:
         self.closed = True

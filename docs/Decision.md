@@ -533,7 +533,7 @@ Weights are judgment calls; two teams may want different weights (hence configur
 Golden-value tests with hand-computed expected scores; monotonicity property tests; re-scoring job when inputs change; reports print the model version and the "heuristic, not validated" note.
 
 ## Status
-PROPOSED
+PROPOSED (weights of `risk_model_v1` superseded by ADR-030, `risk_model_v2`; the rest stands)
 
 ---
 
@@ -730,3 +730,374 @@ New `Settings` fields `ml_advisory_enabled`, `ml_models_dir`, `ml_artifact_pins`
 
 ## Status
 ACCEPTED (experimental; off by default)
+
+
+---
+
+# ADR-027
+
+## Decision
+Port discovery is added as the `port_scan` capability: Nmap **TCP connect scan only**, run in its own container image (`offensivex-nmap`, no NSE scripts), rated `MEDIUM` so only `deep` assessments may use it. The Scope Guard checks every requested port (at most 1024 per call); Nmap receives one approved IPv4 literal. Loopback and IPv6 are refused. The sandbox now always runs with `--pull never` and `--cap-drop ALL`.
+
+## Context
+The owner asked for the remaining phases to be finished and chose to add Nmap (2026-11-26), extending the MVP's "DNS + HTTP probing" recon surface. It is the first tool wired into the Phase 4 sandbox.
+
+## Alternatives
+- Stdlib socket connect loop: no new tool, but leaves the sandbox unused and was not what the owner chose.
+- Version/OS detection or scripts: rejected (Guardrail §4 safe defaults).
+- Reach the host's loopback via `host.docker.internal`: rejected, it would silently change the destination that was scope-checked.
+
+## Trade-offs
+The container is on Docker's bridge network with **no egress filter**: what confines the scan to the approved address is the argv this code builds. **The connected peer is not verified**, a departure from Guardrail §2.8 that the owner has not yet explicitly accepted: Nmap makes the connections, so `verify_peer` cannot run. Service names are Nmap's port-number guesses, not detections. Local-lab targets on `localhost` cannot be port-scanned. An API running inside a container cannot launch the sandbox; the tool then fails visibly.
+
+## Consequences
+New image to build (`backend/sandbox/nmap`). Without Docker or the image the capability fails as a tool error. `PORT` assets and `port_discovered` observations are now produced.
+
+## Status
+ACCEPTED
+
+
+---
+
+# ADR-028
+
+## Decision
+Cloud security starts with three deterministic, read-only AWS checks behind a new `aws_account` scope rule and a mandatory caller-identity check. Design: [security/cloud-security.md](security/cloud-security.md).
+
+## Context
+P17 had no design, and the current scope model cannot express a cloud account. The owner asked for the design first, then approved building it (2026-11-26).
+
+## Alternatives
+Building directly against `moto` without a reviewed scope rule: rejected, because it would invent a safety boundary silently (Guardrail §9).
+
+## Reasoning
+A wrong account is the cloud equivalent of an out-of-scope host, so the identity check comes before any other call.
+
+## Trade-offs
+Cloud findings cannot be confirmed (they stop at `SUSPECTED`). Only tested against `moto`, so the integration is `MOCKED`.
+
+## Consequences
+Migration `0007_cloud_scope`; optional `cloud` extra (`boto3`), `moto` for development; `OFFENSIVEX_CLOUD_ENABLED` (default off). Built differently from the first design: no `CloudProvider` interface (one implementation); no role-ARN setting, since `sts:AssumeRole` is not a read call and an AWS profile covers it; two read calls added (`s3:GetBucketLocation`, the account-level public access block); findings are not analyst-confirmable; the dashboard has no cloud asset filter.
+
+## Status
+ACCEPTED (integration `MOCKED`)
+
+
+---
+
+# ADR-029
+
+## Decision
+CVE findings come from software versions in HTTP response headers that Recon already fetches, matched against an operator-imported NVD snapshot in PostgreSQL. Fingerprint rules are written in this project (nginx, Apache httpd, PHP). Matching and its one-request re-check are deterministic pipeline steps, not agent capabilities. Findings are routed by class, so the header-only Investigation and Validation agents never receive them. Attack-graph rules gain a match condition and a per-rule confidence floor (`rules_version` `v2`). `risk_model_v1` is unchanged. Design: [security/version-cve-matching.md](security/version-cve-matching.md).
+
+## Context
+One finding class and one graph rule leave the attack-path and risk engines with little input, and no finding carries a CVE. The owner asked for the design (2026-11-26) and chose: version-only matches appear on the graph as `potential` when the CVE needs no login or user action; own fingerprint table rather than webappanalyzer.
+
+## Alternatives
+- webappanalyzer fingerprints: broader, but GPL-3.0 and third-party patterns; not chosen by the owner.
+- Nmap version detection: excluded by ADR-027.
+- OSV: found records for these servers only under operating-system package ecosystems.
+- Live NVD API lookups: would send what was seen on a target to a third party.
+- One Investigation Agent run per CVE: an LLM call for each match of a single banner.
+- Version matches as observations only: honest, but adds nothing to the graph.
+
+## Reasoning
+A banner is already collected, so there is no new traffic class. A version claim is weak evidence, so it gets low confidence, a `potential` edge, no validation check and analyst-only confirmation.
+
+## Trade-offs
+Backported fixes give false positives. NVD no longer adds version data to every CVE, so coverage is partial. An unconfirmed critical match scores no higher than a missing `X-Frame-Options` header.
+
+## Consequences
+Migration `0008` (`0007` was taken by cloud scope), an `admin import-cve-data` command, and a deterministic step that takes over `discovered → investigating` for this finding class. Build order: [plans/2026-11-26-tool-expansion.md](plans/2026-11-26-tool-expansion.md), wave 1.
+
+## Status
+ACCEPTED (2026-11-26: the owner asked for all catalogue tools to be planned and built; recorded as a ruling in the plan, risk scores accepted as designed)
+
+---
+
+# ADR-030
+
+## Decision
+Risk score v2 (`risk_model_v2`) is the `risk_model_v1` expression times an exploitability factor, clamped to 0..10:
+
+`risk = clamp(v1_expression * exploit_factor, 0, 10)`
+
+`exploit_factor` is 1.5 if the finding's CVE is in the imported CISA KEV list; else `1 + 0.5 * epss_probability` if an imported FIRST EPSS score exists for it; else 1.0. No CVE or no data gives 1.0, flagged in `risk_breakdown.unknowns_defaulted`. The data is imported by the operator (`admin import-exploit-data`, migration `0009`); there is no network access. Supersedes the weights of ADR-019's v1; its other decisions (deterministic, versioned, stored breakdown, not validated) stand. This is a deterministic change, not an ML integration ([roadmap/ml-integration-contract.md](roadmap/ml-integration-contract.md) section 2). Formula and data rules: [security/risk-analysis.md](security/risk-analysis.md).
+
+## Context
+CVE findings exist (ADR-029) but `risk_model_v1` had no exploitability input because no data source existed. The owner asked for all catalogue tools to be planned and built (2026-11-26).
+
+## Alternatives
+- Keep v1 and show KEV/EPSS beside the score: honest, but a known-exploited CVE would sort like any other.
+- An additive bonus: changes scores unevenly and could raise a zero-confidence finding.
+- Live lookups: would send what was seen on a target to a third party.
+- The ML exploit-likelihood estimate (ADR-026): advisory only; nothing but the deterministic Risk Agent's inputs may move a score.
+
+## Reasoning
+A multiplier of at least 1.0 keeps the score monotonic and leaves findings without a CVE exactly as before. Capping the EPSS part at 0.5 means no estimate outweighs a KEV listing.
+
+## Trade-offs
+The weights are judgment calls and not validated. Imported data goes stale; the breakdown and report carry its hashes and dates. A CVE absent from KEV is not shown to be unexploited. Stored scores change only when a finding is scored again.
+
+## Consequences
+`RISK_MODEL_VERSION = "risk_model_v2"`; golden-value and monotonicity tests; every breakdown records `kev` (true, false or "unknown"), `epss`, `exploit_factor` and the snapshots used; reports attribute EPSS to FIRST and KEV to CISA.
+
+## Status
+ACCEPTED (2026-11-26: the owner asked for all catalogue tools to be planned and built)
+
+---
+
+# ADR-031
+
+## Decision
+Sandboxed web scanners get a network-level egress filter (`sandbox/egress.py`, `EgressSandbox`). Each run gets a fresh `--internal` Docker network in **isolated** gateway mode, one Squid proxy (image pinned by digest) on that network and on an egress network, and a tool container on the internal network only. The proxy allows the approved (host, IPv4, port) triples, for plain HTTP and CONNECT only (no FTP gateway, no cache manager), and denies the rest. A tool that exits without reaching any approved destination, or a cut or rotated proxy log, is an error. The proxy log is bounded and the proxy has a hard lifetime. Names are pinned with `--add-host`, so the proxy asks no DNS. `approve_destinations` builds the triples from the plan with the resolved-address policy. Details: [security/network-safety.md](security/network-safety.md) section 4.
+
+## Context
+Wave 2 adds third-party web scanners that follow links and redirects on their own, so the argv cannot confine them as it confines Nmap (ADR-027). The owner approved the proxy image (`ubuntu/squid`) on 2026-11-27.
+
+## Alternatives
+- Plain `--internal` network: it still exposes the VM's gateway address.
+- Scanner options and argv only: a redirect or a scanner bug leaves the scope.
+- Host firewall rules: need privileges and differ per host (Docker Desktop, Linux).
+- An own proxy in Python: new security-critical parsing code to maintain.
+
+## Reasoning
+The tool has no route anywhere, so the filter does not depend on the tool honouring proxy settings. Every failure (network not created or not really isolated, proxy not ready, proxy dead, cleanup failed) raises; a weaker network is never substituted.
+
+## Trade-offs
+Only HTTP and CONNECT get out. (Security review: the first config also served `ftp://`, which let a server's passive-mode reply open an unapproved port, and `cache_object://`; both are now denied.) A tool whose only legitimate outcome is contacting nothing cannot use this sandbox. `Destination`s built by hand are not checked against the scope (accepted: callers use `approve_destinations`). The content of an approved CONNECT tunnel (TLS SNI, `Host`) is not inspected, so another virtual host on an approved address can be reached. The connected peer is not verified by `verify_peer`; Squid makes the connections, to the pinned address. An engine could ignore the isolated-mode option, so the created network is inspected and refused if it has a gateway. Proven on Docker 29.7.2 with Docker Desktop only; not run on a native Linux engine. Each run costs several seconds and one extra container.
+
+## Consequences
+Hosts need the pinned Squid image locally (`--pull never`). `tls_configuration_scan` uses the filter; `port_scan` and the in-process adapters are unchanged. `ContainerSandbox` gained `env`, removes its container when waiting for it raises, and raises when killing a timed-out container fails or hangs.
+
+## Status
+ACCEPTED (2026-11-27: the owner approved the proxy image)
+
+---
+
+# ADR-032
+
+## Decision
+1. An exclude rule the Scope Guard could never match (unknown rule type, a domain pattern with a path or trailing dot, unreadable CIDR or ports) is refused when an authorization is submitted, and a stored one denies every tool call under that authorization.
+2. A re-check by a TLS configuration or ZAP passive check can confirm a finding but never reject it: not seeing the condition is "cannot tell".
+3. ZAP runs with no spider and no active scan, only GETs of a short list of in-scope URLs and its passive rules.
+
+## Context
+Wave 2 added the scanners (ADR-031). Review found that such exclude rules were accepted and silently ignored, that a throttled or changed page could make a real finding look absent, and ZAP's spider can submit forms.
+
+## Alternatives
+- Ignore or drop a bad exclude rule: contacts something the owner meant to exclude.
+- Reject a finding when the re-check sees nothing: deletes real findings.
+- Spider with form handling switched off: one wrong setting changes state on the target.
+
+## Reasoning
+Exclude wins (Guardrail section 2.2); a rule that cannot be honoured must stop the work, not be skipped. Absence of an observation is not evidence of absence. A fixed URL list is easy to verify from the proxy log.
+
+## Trade-offs
+A user with such a rule must submit a new authorization. Fixed issues from these two checks stay open until an analyst closes them. ZAP sees only pages already known.
+
+## Consequences
+Authorization submission can now answer 422 for an unusable exclude rule. `services/scope.py`, `tools/registry.py` and `tools/scope_guard.py` share one predicate.
+
+## Status
+ACCEPTED (2026-11-27: ruling made while the owner had left decisions to the orchestrator; not separately reviewed by the owner)
+
+---
+
+# ADR-033
+
+## Decision
+Source trees and container images become two new target and scope rule types, scanned by a deterministic run with no LLM. Source comes only from an operator-configured folder; images only from the local machine, by exact digest. Both are off by default. Tools see a filtered copy, read-only, with no network. Design: [security/source-security.md](security/source-security.md).
+
+## Context
+Wave 3 needs to read code and images. The scope model could express only hosts, networks and AWS accounts.
+
+## Alternatives
+- Upload through the API: needs safe unpacking, limits and storage.
+- Git clone: needs network egress and credentials.
+- Mounting the live folder: symlinks and later changes escape the check.
+- Mounting the Docker socket for image scans: gives the scanner control of the host.
+
+## Reasoning
+The owner chose the operator folder (2026-11-27). A copy with no links and no network bounds what a scanner can see and do.
+
+## Trade-offs
+Copying and exporting cost disk and time. No vulnerability matching without databases.
+
+## Consequences
+New settings `OFFENSIVEX_SOURCE_ROOT` and `OFFENSIVEX_ALLOW_IMAGE_SCANS`, new Scope Guard namespaces `src:` and `img:`, `ContainerSandbox` gains read-only mounts.
+
+## Amendment (2026-11-27, security review): the authorization binds the root
+A relative path alone does not say what was approved: after `OFFENSIVEX_SOURCE_ROOT` changed, the same `app` named different files. A `source_tree` authorization now records the resolved root at submission (`authorizations.source_root`, migration `0011`), and whoever approves sees it. Approval, assessment creation, a run and every tool call refuse when the configured root resolves elsewhere, or when no root is recorded (fail closed). The compare is exact, ignoring case on Windows only. The binding is by path, not by folder identity.
+
+Also from the review: `.git` is never a valid path segment; `ContainerSandbox` caps stdout and stderr while streaming and kills the container; downgrading `0010` cancels unfinished source and image assessments and revokes (approved) or rejects (pending) their authorizations, so that older code cannot hand them to LLM agents.
+
+## Status
+ACCEPTED (2026-11-27: the owner chose the source of code and asked for the offline part of wave 3). The amendment was made on the review's findings and was not separately reviewed by the owner.
+
+## Amendment (2026-11-27): Checkov, a locally built image
+Checkov 3.4.11 is added for Terraform and Kubernetes files. No suitable image was on the machine, so one is built from `backend/sandbox/checkov`: the local API image only for its Python 3.12, a separate venv, 96 wheels pinned by hash from PyPI (the owner approved this download). Not chosen: pulling a vendor image (not approved) and installing on the host (no sandbox). Trade-offs: 679 MB on disk, the API image's application layers ship inside it (not importable from Checkov's venv), the base is a local tag so rebuilding needs the API image first, and updates are manual. The tree must not steer the tool: see [security/source-security.md](security/source-security.md#checkov).
+
+Also: the root comparison is now exact on every platform (this replaces "ignoring case on Windows only" above), and the copy resolves the root once and requires it to be the approved one.
+
+---
+
+# ADR-034
+
+## Decision
+Results are exported as files in four formats through `GET /api/v1/assessments/{id}/exports/{format}` and `offensivex report export`: SARIF 2.1.0, CycloneDX 1.6 (software inventory only, no vulnerabilities), DefectDojo Generic Findings Import, and BloodHound OpenGraph. Nothing is sent to another system. The CVE attack-graph rules carry the MITRE ATT&CK id [T1190](https://attack.mitre.org/techniques/T1190/); the header rule carries none.
+
+## Context
+Wave 5 (T54) asks for results that other tools can read. An export leaves OffensiveX, so its labels and limits have to travel with it.
+
+## Alternatives
+- New report formats: needs a change to `ReportFormat` and ties exports to a stored report.
+- Pushing into a DefectDojo or BloodHound server: an outward action needing stored credentials.
+
+## Reasoning
+One module builds each file from the current database state. Rules: only a confirmed finding may look verified; nothing is invented; an unfinished or never-run assessment is refused; DefectDojo and BloodHound, which cannot show partial coverage, also refuse a run with a failed stage or a killed or timed-out tool call; BloodHound refuses a graph with no edges. Each refusal says it does not mean the target is safe.
+
+## Trade-offs
+- (Superseded by ADR-035: reports no longer change a status. The recovery below still applies to findings already `reported`.) Generating a report replaces a finding's status with `reported`. Reports and exports recover the earlier status from the map in each report's provenance (written for every format) and from stored JSON reports; reports that disagree prove nothing. When it cannot be recovered (reports from before the provenance map), reports say the verdict is not recorded, SARIF says unconfirmed and DefectDojo and BloodHound refuse.
+- BloodHound treats these custom edge kinds as not traversable, so its pathfinding does not use them.
+- A BloodHound file carries coverage gaps on its nodes only.
+- None of the files was validated against an official schema or imported into the target tool.
+
+## Consequences
+New permission-checked, audited route. `mitre_attack` is added to attack-path hops. No migration, no new dependency, rules version unchanged because edges are unchanged.
+
+## Status
+ACCEPTED (2026-11-28: the owner asked for wave 5). The refusal rules were chosen during the build and were not separately reviewed by the owner.
+
+---
+
+# ADR-035
+
+## Decision
+Generating a report no longer changes any finding's status.
+
+## Context
+Report generation set every investigated finding to `reported`, which has no transitions. After a report an analyst could not confirm or reject a finding, the dashboard showed rejected findings as just `reported`, and later reports had to recover verdicts from earlier ones.
+
+## Alternatives
+- A separate `reported_at` column: needs a migration for a fact the `reports` table already records.
+- Converting existing `reported` findings back: rewrites stored data, and not every verdict is recorded.
+
+## Reasoning
+A report is an immutable snapshot; the verdict belongs to the finding.
+
+## Trade-offs
+- `reported` stays in the enum and state machine for rows written before this change. Nothing in the application sets it.
+- Findings already `reported` stay final.
+- An override made after a report does not rebuild the attack graph or rescore.
+
+## Consequences
+Supersedes the first trade-off of ADR-034 for new reports. No migration, no API change.
+
+## Status
+ACCEPTED (2026-11-28, by the owner).
+
+---
+
+# ADR-036
+
+## Decision
+An Investigation Agent conclusion must cite evidence rows of its own finding, including the one written by the re-check it rests on, or the run fails.
+
+## Context
+The agent design required every claim to cite its evidence; the output was free text and nothing was checked, and the model was never shown an evidence ID.
+
+## Alternatives
+- Filling the citation in automatically: it would record grounding the model never did.
+- Asking again instead of failing: a second chance inside the same run, more code for the same guarantee.
+
+## Reasoning
+The same fail-closed rule the verdict and the report summary already follow. An ID planted in a target's response is not one of the finding's rows, so citing it fails.
+
+## Trade-offs
+- A weak model that drops or garbles the ID fails the stage.
+- Validation verdicts are not required to cite: they are already tied to what the check observed.
+
+## Consequences
+`InvestigationAgentOutput` gains `cited_evidence_ids` (short form `EV-` plus 8 hex digits). No migration.
+
+## Status
+ACCEPTED (2026-11-30: the owner asked for the listed work; the rule's details were chosen during the build and not separately reviewed).
+
+---
+
+# ADR-037
+
+## Decision
+`Evidence.artifact_ref` points to a local, content-addressed file holding only what an adapter explicitly marks as retainable. HTTP responses are kept without their body and with secrets in headers masked.
+
+## Context
+`artifact_ref` was never filled. A raw response holds cookie values, and other adapters' raw output holds cloud account data or source files.
+
+## Alternatives
+- Storing every raw artifact: writes secrets and third-party data to disk.
+- Storing in PostgreSQL: grows the database with untrusted blobs for no query benefit.
+
+## Reasoning
+Default-deny: an adapter that says nothing has nothing stored. No route serves the content.
+
+## Trade-offs
+- The artifact is not the full raw response; `ToolExecution.artifact_hash` remains the hash of that.
+- Cloud, source, DNS, port-scan and CVE-match evidence has no artifact.
+- No retention or deletion job: removing an assessment does not remove its files.
+
+## Consequences
+`OFFENSIVEX_ARTIFACT_DIR` (default `artifacts/evidence`, git-ignored; empty turns it off). No migration.
+
+## Status
+ACCEPTED (2026-11-30: the owner asked for the listed work; what is retained was chosen during the build and not separately reviewed).
+
+---
+
+# ADR-038
+
+## Decision
+Remediation advice stays fixed, reviewed text per finding class. The Reporting Agent is recorded as an agent run but makes no model call of its own; the only model-written prose remains the executive summary.
+
+## Context
+The design allowed model-written remediation framing. The advice for each class is already known and fixed.
+
+## Alternatives
+- Model-written advice with citations: adds a model call that can state things no evidence shows, for advice we can write once and review.
+
+## Reasoning
+Deterministic text cannot invent a fix.
+
+## Trade-offs
+Advice is not tailored to the target's technology.
+
+## Consequences
+A report records one `reporting` agent run. It does not count toward whether an assessment has started, failed or finished (`Assessment.stage_runs`). `agents/reporting-agent.md` updated.
+
+## Status
+ACCEPTED (2026-11-30: offered to the owner as one of two options; the owner asked for the listed work without choosing, so the builder chose).
+
+---
+
+# ADR-039
+
+## Decision
+Screenshot and browser-observation evidence belong to the browser-automation work (P22), not to Phase 10. Command-output evidence waits for a capability that produces it.
+
+## Context
+Nothing in the product drives a browser or runs commands for evidence, so these kinds cannot be written, and Phase 10 could not close with them in it.
+
+## Alternatives
+Building browser automation inside Phase 10: a later phase's work, and a download.
+
+## Reasoning
+One phase at a time (`roadmap/roadmap.md`).
+
+## Trade-offs
+The evidence model keeps three unused kinds.
+
+## Consequences
+Phase 10's evidence scope is the kinds something writes.
+
+## Status
+ACCEPTED (2026-11-30: suggested to the owner, who asked for the listed work).

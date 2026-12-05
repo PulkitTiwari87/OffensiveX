@@ -31,6 +31,7 @@ _SENSITIVE_KEY_SUBSTRINGS = (
     "cookie",
 )
 _REDACTED = "***REDACTED***"
+_NEVER_VERBOSE = ("botocore", "boto3", "s3transfer", "urllib3")
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -78,6 +79,10 @@ def configure_logging(log_level: str = "INFO") -> None:
         stream=sys.stdout,
         level=level,
     )
+    # These log through stdlib, so nothing redacts them, and at DEBUG they print
+    # request headers, including the AWS session token.
+    for name in _NEVER_VERBOSE:
+        logging.getLogger(name).setLevel(max(level, logging.WARNING))
 
     structlog.configure(
         processors=[

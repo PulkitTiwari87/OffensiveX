@@ -26,6 +26,7 @@ from offensivex.services.scope import ScopeRuleInput
 from offensivex.tools.adapters.dns_resolution import DnsResolutionAdapter
 from offensivex.tools.adapters.http_probe import HttpProbeAdapter
 from offensivex.tools.registry import ToolRegistry
+from tests.integration.auth_support import authenticated_client
 
 pytestmark = pytest.mark.integration
 
@@ -175,3 +176,52 @@ def test_event_feed_for_nonexistent_assessment_raises_not_found(session: Session
 
     with pytest.raises(NotFoundError):
         list_assessment_events(session, assessment_id=uuid.uuid4())
+
+
+def test_events_are_readable_over_http(session: Session) -> None:
+    target = targets_service.create_target(
+        session, name=f"phase7-{uuid.uuid4().hex[:8]}.test", type_="web_application"
+    )
+    now = datetime.now(UTC)
+    authorization = targets_service.submit_authorization(
+        session,
+        target_id=target.id,
+        scope_rules=[ScopeRuleInput(rule_type="domain", pattern="localhost")],
+        attestation="attestation",
+        valid_from=now,
+        valid_until=now + timedelta(days=1),
+        allow_private_targets=True,
+    )
+    targets_service.approve_authorization(
+        session, target_id=target.id, version=authorization.version
+    )
+    assessment = models.Assessment(
+        target_id=target.id,
+        authorization_id=authorization.id,
+        status=models.AssessmentStatus.RUNNING,
+    )
+    session.add(assessment)
+    session.flush()
+    session.add(
+        models.AgentRun(
+            assessment_id=assessment.id,
+            agent_type=models.AgentType.RECON,
+            status=models.AgentRunStatus.QUEUED,
+        )
+    )
+    session.commit()
+
+    client = authenticated_client(
+        Settings(
+            environment="test",
+            secret_key="test-secret-key-not-used-for-anything-real",
+            database_url=session.get_bind().engine.url.render_as_string(hide_password=False),
+        )
+    )
+    response = client.get(f"/api/v1/assessments/{assessment.id}/events")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [e["type"] for e in body] == ["assessment.created", "agent.scheduled"]
+    assert body[1]["payload"]["agent_type"] == "recon"
+    assert client.get(f"/api/v1/assessments/{uuid.uuid4()}/events").status_code == 404

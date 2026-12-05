@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "cytoscape": "3.35.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^6.28.0"

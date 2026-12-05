@@ -69,6 +69,32 @@ def test_network_is_disabled_by_default() -> None:
     assert result.exit_status != 0
 
 
+def test_output_over_the_cap_kills_and_removes_the_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names: list[str] = []
+    build = ContainerSandbox._docker_run_command
+
+    def record(self: ContainerSandbox, name: str, argv: list[str]) -> list[str]:
+        names.append(name)
+        return build(self, name, argv)
+
+    monkeypatch.setattr(ContainerSandbox, "_docker_run_command", record)
+    sandbox = ContainerSandbox(_IMAGE, timeout_seconds=60, output_cap_bytes=100_000)
+    start = time.monotonic()
+    result = sandbox.run(["sh", "-c", "yes | head -c 5000000; sleep 60"])
+
+    assert (result.overflowed, result.timed_out) == (True, False)
+    assert len(result.stdout) == 100_000
+    assert time.monotonic() - start < 30
+    for _ in range(20):  # `--rm` finishes on its own time
+        left = subprocess.run(["docker", "inspect", names[0]], capture_output=True, timeout=10)
+        if left.returncode != 0:
+            break
+        time.sleep(0.5)
+    assert left.returncode != 0
+
+
 def test_timeout_kills_a_long_running_container() -> None:
     sandbox = ContainerSandbox(_IMAGE, timeout_seconds=2)
     start = time.monotonic()

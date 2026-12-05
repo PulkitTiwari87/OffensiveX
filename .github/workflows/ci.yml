@@ -5,6 +5,12 @@ on:
     branches: ["**"]
   pull_request:
 
+permissions:
+  contents: read
+
+# Actions stay pinned by tag until their commit SHAs can be verified (owner
+# decision), so zizmor's unpinned-uses rule is ignored on each `uses:` line.
+# Every other zizmor rule still fails the build.
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -26,20 +32,41 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5 # zizmor: ignore[unpinned-uses]
         with:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,cloud]"
 
       - name: Lint (ruff)
         run: ruff check .
 
       - name: Format check (ruff)
         run: ruff format --check .
+
+      # Ruff's "S" rules (flake8-bandit) in pyproject.toml are the static
+      # security scan; this extends them to the launcher scripts.
+      - name: Lint and format check (scripts)
+        run: |
+          ruff check --config pyproject.toml ../scripts
+          ruff format --check --config pyproject.toml ../scripts
+
+      - name: Dependency vulnerability audit
+        run: |
+          pip install pip-audit
+          pip-audit --skip-editable
+
+      # The sandbox integration tests run real containers; without these
+      # images they skip.
+      - name: Build sandbox images
+        run: |
+          docker build -t offensivex-sandbox:latest sandbox
+          docker build -t offensivex-nmap:latest sandbox/nmap
 
       - name: Type check (mypy)
         run: mypy src
@@ -64,15 +91,28 @@ jobs:
         # no LLM credentials are configured here.
         run: pytest --cov=src/offensivex --cov-report=term-missing
 
+  # The API image must keep building from a clean checkout.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]
+        with:
+          persist-credentials: false
+
+      - name: Build the API image
+        run: docker build -t offensivex-api:ci backend
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4 # zizmor: ignore[unpinned-uses]
         with:
           node-version: "22"
           cache: npm
@@ -80,6 +120,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
 
       - name: Type check
         run: npm run typecheck
@@ -89,3 +132,29 @@ jobs:
 
       - name: Production build
         run: npm run build
+
+  # Scans the checked-out files (not git history). Fails on any finding; values
+  # are fully redacted. The only allowlist is in .betterleaks.toml.
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]
+        with:
+          persist-credentials: false
+
+      # Same digest as .superlite/approved-images.json.
+      - name: Betterleaks
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo
+          ghcr.io/betterleaks/betterleaks@sha256:6ec21e9a9a443ebd2047fd2fedeedd657407ccb3a37ca18a503de5726615ff84
+          dir . --redact=100 --no-banner --verbose
+
+  workflow-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]
+        with:
+          persist-credentials: false
+
+      - name: zizmor
+        run: pipx run zizmor==1.32.0 --offline .github/workflows/

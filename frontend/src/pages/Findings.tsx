@@ -50,6 +50,19 @@ function Confidence({ value }: { value: number }) {
   );
 }
 
+/** A version match is a lead until an analyst confirms it. */
+function UnconfirmedMatch({ finding }: { finding: Finding }) {
+  if (finding.source !== "cve_version_match" || finding.status === "confirmed") return null;
+  return <span className="badge tone-medium">version match, unconfirmed</span>;
+}
+
+/** The caveat outlives confirmation; its "unconfirmed" lead-in must not. */
+function caveatText(finding: Finding): string | null {
+  if (finding.status !== "confirmed") return finding.caveat ?? null;
+  const rest = finding.caveat?.replace(/^Version match, unconfirmed: /, "");
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : null;
+}
+
 /** Sortable findings table. Sorting is client-side over what the API returned. */
 export function FindingsTable({ findings }: { findings: Finding[] }) {
   const [key, setKey] = useState<SortKey>("severity");
@@ -102,6 +115,7 @@ export function FindingsTable({ findings }: { findings: Finding[] }) {
               </td>
               <td className="title-cell" data-label="Title">
                 <Link to={`/findings/${f.id}`}>{f.title}</Link>
+                <UnconfirmedMatch finding={f} />
               </td>
               <td className="mono" data-label="Asset">
                 {f.asset_identifier}
@@ -325,6 +339,8 @@ export function FindingDetailPage() {
               </Link>
             }
           />
+          <UnconfirmedMatch finding={f} />
+          {f.caveat && <Notice kind="warn">{caveatText(f)}</Notice>}
           <div className="cols-2-1">
             <div>
               <Panel title={`Evidence (${f.evidence.length})`}>
@@ -358,6 +374,18 @@ export function FindingDetailPage() {
                   </dd>
                   <dt>Component</dt>
                   <dd>{f.affected_component ?? "—"}</dd>
+                  {f.cve && (
+                    <>
+                      <dt>CVE</dt>
+                      <dd>{f.cve}</dd>
+                      <dt>CWE</dt>
+                      <dd>{f.cwe ?? "—"}</dd>
+                      <dt>CVSS score</dt>
+                      <dd>{f.cvss_score ?? "—"}</dd>
+                      <dt>CVSS vector</dt>
+                      <dd className="mono">{f.cvss_vector ?? "—"}</dd>
+                    </>
+                  )}
                   <dt>Source</dt>
                   <dd>{f.source}</dd>
                   <dt>First seen</dt>

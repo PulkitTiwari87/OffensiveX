@@ -1,6 +1,6 @@
 # Recon Agent
 
-Status: PLANNED
+Status: PARTIAL (see "Built so far" below); real-model evidence in [../roadmap/agent-evaluation.md](../roadmap/agent-evaluation.md)
 Related: [../security/reconnaissance.md](../security/reconnaissance.md) · [../tools/tool-registry.md](../tools/tool-registry.md) · [../data/observations.md](../data/observations.md)
 
 ## Purpose
@@ -17,9 +17,15 @@ Map the in-scope attack surface: hosts, open ports, running services, web techno
 
 Read-only reconnaissance capabilities only, per [../architecture/security-boundary.md](../architecture/security-boundary.md): DNS resolution, TCP port/service discovery, HTTP probing, subdomain enumeration. No browser automation, no shell/code execution, no vulnerability scanners.
 
+Built so far: DNS resolution and HTTP probing, plus TCP port discovery (ADR-027) and a web crawl (`web_crawl`, ADR-031) in `deep` scans only. Service/version detection and subdomain enumeration are not built.
+
+**Web crawl.** IMPLEMENTED (local lab only). At most one crawl per origin and two per run. Each page that answered becomes an `ENDPOINT` asset (query values redacted) with an `ENDPOINT_DISCOVERED` observation of source `web_crawl`; the entry page's observation records what was skipped or capped. GET only; links that look state-changing are skipped, which is a heuristic and not a guarantee. Limits: [../tools/tool-registry.md](../tools/tool-registry.md).
+
 ## Outputs
 
 `Observation` rows of type `HOST_DISCOVERED`, `PORT_DISCOVERED`, `SERVICE_DISCOVERED`, `TECHNOLOGY_DISCOVERED`, `ENDPOINT_DISCOVERED` (see [../data/observations.md](../data/observations.md)) and the `Asset` rows derived from them.
+
+**Version fingerprinting (passive).** The `http_probe` normalizer reads the `Server` and `X-Powered-By` headers for nginx, Apache httpd and PHP and writes `TECHNOLOGY_DISCOVERED` observations on a `SERVICE` asset (`scheme://host:port`). No extra request and no finding; see [../security/version-cve-matching.md](../security/version-cve-matching.md).
 
 ## Decision logic
 

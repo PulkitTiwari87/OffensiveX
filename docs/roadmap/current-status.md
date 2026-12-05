@@ -2,9 +2,11 @@
 
 Status: this document is the single source of truth for "what exists today." If any other document in this repository implies something here contradicts, **this page wins**.
 
-Last updated: 2026-11-26 (stale entries corrected; local-model option and a fresh verification run recorded near the end). Previous update: 2026-10-14 (after **port-level scope and DNS-pinned connections** (ADR-024), the **target entry point**, **Track A — authentication, RBAC, audit log** and **Track B — LLM provider integration**, all done before Phase 15; see the "Track A" and "Track B" sections below. Phase 14 — Reporting — JSON + Markdown reports. Phases 0–13 remain verified, see their sections). **Phase 15 (Dashboard) and Phase 16 (CLI) are implemented and verified at MVP scope — see the "Phases 15 and 16" section.** P17 (cloud security) has not been started.
+Last updated: 2026-11-30 (MVP completion pass, last section). Before that: 2026-11-26 (stale entries corrected; local-model option and a fresh verification run recorded near the end; then the evidence check on analyst confirmation, the activity feed, port discovery (ADR-027), CI additions and cloud security P17, ADR-028). Previous update: 2026-10-14 (after **port-level scope and DNS-pinned connections** (ADR-024), the **target entry point**, **Track A — authentication, RBAC, audit log** and **Track B — LLM provider integration**, all done before Phase 15; see the "Track A" and "Track B" sections below. Phase 14 — Reporting — JSON + Markdown reports. Phases 0–13 remain verified, see their sections). **Phase 15 (Dashboard) and Phase 16 (CLI) are implemented and verified at MVP scope — see the "Phases 15 and 16" section.** P17 (cloud security) has not been started.
 
-**Baseline at the network-safety change (superseded: after P15/P16 the suite is 647 passed, 1 skipped, 3 deselected — see the "Phases 15 and 16" section):** `pytest` → **614 passed, 1 skipped, 3 deselected** (the 3 opt-in `real_llm` tests, which pass with `-m real_llm` against Gemini `gemini-3.1-flash-lite`; the `.env` model `gemini-2.5-flash` currently gets HTTP 404 from the provider; the skip is a header-encoding case the HTTP client itself refuses) against real PostgreSQL 16; `ruff check`, `ruff format --check`, `mypy src` (76 files) clean; dev database at `0006_scope_rule_ports`; `alembic upgrade head` / `check` (no drift) / `downgrade base` / `upgrade head` verified on a fresh database; a real `uvicorn` process + `curl` + the real CLI exercised login, cookie flags, CSRF, RBAC and the audit log. **LLM verification (Track B):** a real model (Google Gemini via its OpenAI-compatible endpoint) has driven the full pipeline against a local lab server and passed the three opt-in `real_llm` tests — see the Track B section for what that does and does not establish. **Not verified:** the Anthropic provider (no key), the GitHub Actions workflow (`ci.yml` runs on every push, so it has probably run since; results not checked (2026-11-26)). **Latest local run (2026-11-26): 681 passed, 1 skipped, 3 deselected** — see the verification section near the end.
+**Baseline at the network-safety change (superseded: after P15/P16 the suite is 647 passed, 1 skipped, 3 deselected — see the "Phases 15 and 16" section):** `pytest` → **614 passed, 1 skipped, 3 deselected** (the 3 opt-in `real_llm` tests, which pass with `-m real_llm` against Gemini `gemini-3.1-flash-lite`; the `.env` model `gemini-2.5-flash` currently gets HTTP 404 from the provider; the skip is a header-encoding case the HTTP client itself refuses) against real PostgreSQL 16; `ruff check`, `ruff format --check`, `mypy src` (76 files) clean; dev database at `0006_scope_rule_ports`; `alembic upgrade head` / `check` (no drift) / `downgrade base` / `upgrade head` verified on a fresh database; a real `uvicorn` process + `curl` + the real CLI exercised login, cookie flags, CSRF, RBAC and the audit log. **LLM verification (Track B):** a real model (Google Gemini via its OpenAI-compatible endpoint) has driven the full pipeline against a local lab server and passed the three opt-in `real_llm` tests — see the Track B section for what that does and does not establish. **Not verified:** the Anthropic provider (no key), the GitHub Actions workflow (`ci.yml` runs on every push, so it has probably run since; results not checked (2026-11-26)). **Latest full local run (2026-11-26): 739 passed, 1 skipped, 3 deselected** — see the verification section near the end.
+
+**Latest (2026-11-30): MVP completion pass — see [that section](#mvp-completion-pass-2026-11-30). Where it disagrees with an older section below, it wins.**
 
 ## Repository state
 
@@ -21,29 +23,29 @@ Phases 0–14 are implemented under `backend/` and verified against a real Postg
 | Database / domain model (Phase 1) | **VERIFIED** | All 14 MVP entities from [implementation-blueprint.md §3](implementation-blueprint.md) (`Target`, `Authorization`, `ScopeRule`, `Assessment`, `Asset`, `Observation`, `Finding`, `Evidence`, `AgentRun`, `ToolExecution`, `AttackNode`, `AttackEdge`, `AttackPath`, `Report`), migrated and round-tripped through the ORM against a real Postgres container; explicit state-machine transition tables for Authorization/Assessment/Finding/AgentRun/ToolExecution. |
 | Assessment lifecycle (Phase 2) | **VERIFIED** | Target/Authorization services with the ADR-013 target-authorization gate, scope-rule validation (Guardrail.md §2's "scan creation" layer), Assessment creation/cancellation, and an Orchestrator skeleton that schedules the first (`QUEUED`, unexecuted) `AgentRun`. Verified end-to-end over real HTTP against a real Postgres container — see Phase 2 section below. Authentication/RBAC was added afterwards (Track A, below). |
 | Authentication, RBAC, audit log (Track A) | **VERIFIED** | Local accounts (argon2id), Postgres sessions in HttpOnly/SameSite=Strict cookies, CSRF tokens, login throttle, three roles with a centralized permission map, an enforced route classification, separation of duties on scope approval, and an append-only audit log. 46 dedicated tests (45 pass, 1 environment-dependent case skips) against real PostgreSQL, plus a real-uvicorn + real-CLI smoke test. See [../security/access-control.md](../security/access-control.md) and the Track A section. |
-| LLM providers (Track B) | **VERIFIED against Gemini (OpenAI-compatible provider); Anthropic provider IMPLEMENTED, NOT VERIFIED** | Provider interface, Anthropic and OpenAI-compatible providers with bounded retries/validation, env-based config, trusted/untrusted prompting, output cross-checks, a minimal pipeline, AI report summary with grounding. Verified: one real end-to-end run (all four agents + report) and the 3 `real_llm` tests with `gemini-3.1-flash-lite`. Not a statistical claim: a handful of runs on one small model against one local lab page. See [../architecture/llm-integration.md](../architecture/llm-integration.md) and the Track B section. |
-| Frontend / Dashboard (P15) | **VERIFIED** (MVP scope) | React + TypeScript + Vite in `frontend/`, served at `/dashboard`: sign-in, overview, targets/authorizations (host + port scope, approve/reject), assessments (launch, live status, failure reasons), findings (filter/sort/evidence/risk), attack-path table, reports, audit. 21 component/API-client tests; driven in a browser against a real backend. No graph drawing, no E2E suite. See [../interfaces/dashboard.md](../interfaces/dashboard.md) and the P15/P16 section below. |
-| Backend / API | PARTIAL | `/healthz`, `/readyz`, Targets, Authorizations, Assessments (Phase 2), `GET /assessments/{id}/assets` (Phase 6), `GET /assessments/{id}/findings` (Phase 8), `GET /findings/{id}` with evidence (Phase 9), `PATCH /findings/{id}/status` analyst override (Phase 10). `GET /assessments/{id}/attack-paths` (P12), reports (P14), and auth / user management / audit-log routes (Track A). **Every route except health checks and login requires a session and a declared permission.** See [../interfaces/api.md](../interfaces/api.md). |
+| LLM providers (Track B) | **VERIFIED against Gemini (OpenAI-compatible provider); Anthropic provider MOCKED (never run against the real API)** | Provider interface, Anthropic and OpenAI-compatible providers with bounded retries/validation, env-based config, trusted/untrusted prompting, output cross-checks, a minimal pipeline, AI report summary with grounding. Verified: one real end-to-end run (all four agents + report) and the 3 `real_llm` tests with `gemini-3.1-flash-lite`. Not a statistical claim: a handful of runs on one small model against one local lab page. See [../architecture/llm-integration.md](../architecture/llm-integration.md) and the Track B section. |
+| Frontend / Dashboard (P15) | **VERIFIED** (MVP scope) | React + TypeScript + Vite in `frontend/`, served at `/dashboard`: sign-in, overview, targets/authorizations (host + port scope, approve/reject), assessments (launch, live status, failure reasons), findings (filter/sort/evidence/risk), attack-path table, reports, audit. report summary view, cancel while running; 45 component/API-client tests (2026-11-30); driven in a browser against a real backend. No graph drawing, no E2E suite. See [../interfaces/dashboard.md](../interfaces/dashboard.md) and the P15/P16 section below. |
+| Backend / API | **VERIFIED** (MVP scope) | Every route in the MVP definition exists: targets, authorizations, assessments (create, run, show with agent runs and failure reasons, cancel), assets, events (agent, tool, asset activity), attack paths, findings (detail with evidence, risk, analyst override), reports and exports, plus auth, users and audit. The blueprint's separate `agent-runs` route is covered by `agent_runs` on `GET /assessments/{id}` and by `/events`, so no second route was added. Every route except health checks and login requires a session and a declared permission. See [../interfaces/api.md](../interfaces/api.md). |
 | Database | **VERIFIED** | Connection, session lifecycle, migration mechanism, the full Phase 1 domain schema, and real service/agent layers (Phases 2, 6) reading/writing `Target`/`Authorization`/`ScopeRule`/`Assessment`/`AgentRun`/`ToolExecution`/`Asset`/`Observation` all exist and are verified against a real Postgres instance (`backend/src/offensivex/db/`, `backend/src/offensivex/services/`, `backend/src/offensivex/agents/`). See [../data/data-model.md](../data/data-model.md). |
-| Orchestrator | PARTIAL | Skeleton only: validates scope/authorization, transitions `Assessment` to `running`, and schedules one `QUEUED` `AgentRun` (Phase 2). A minimal sequential stage runner now exists (`services/pipeline.py`, started with `python -m offensivex.admin run-assessment`); still no queue, retries, prioritization, or concurrency, and no HTTP route to start it. See [../agents/orchestrator.md](../agents/orchestrator.md). |
-| Agent framework (runtime for all 7 agents) | PARTIAL (Phase 5) | `AgentSession`: bounded LLM-decision loop, toolset-membership enforcement, typed output contract, writes real `AgentRun`/`ToolExecution` rows. Proven against a scripted provider end-to-end through the real Tool Registry. Track B adds trusted/untrusted prompt construction, request pre-validation fed back to the model, a request guard, and an output cross-check hook. Two providers sit behind the interface: OpenAI-compatible (run against real endpoints, see Track B and the local-model section) and Anthropic SDK (**tested with fakes only**). See Phase 5 section and [../architecture/agent-architecture.md](../architecture/agent-architecture.md). |
-| Recon (Phase 6) | PARTIAL | Real `dns_resolution` + new `http_probe` (IP-pinned, stdlib-only) adapters; real Asset/Observation normalization; real `GET /assessments/{id}/assets`. All proven end-to-end against real Postgres + a real local HTTP server. **LLM-wired (Track B):** the model decides which in-scope hosts/URLs to resolve and probe, from the authorized scope in its prompt; automated tests use a scripted model; real-model behaviour is demonstrated only on local lab pages. No port or subdomain discovery. See Phase 6 section and [../agents/recon-agent.md](../agents/recon-agent.md), [../security/reconnaissance.md](../security/reconnaissance.md). |
-| Vulnerability Discovery (Phase 8) | PARTIAL | Real `security_header_scan` adapter (reuses `HttpProbeAdapter`, the vertical-slice finding class per implementation-blueprint.md §10: missing security headers); real `Finding` writes with dedup/fingerprinting (`(assessment_id, asset_id, source, affected_component)`); real `GET /assessments/{id}/findings`. **LLM-wired (Track B):** the model chooses which discovered endpoints to scan; it cannot originate a finding (only the deterministic normalizer does, from scanner output). Real-model behaviour demonstrated only on local lab pages; one finding class (missing security headers). See Phase 8 section and [../agents/vulnerability-agent.md](../agents/vulnerability-agent.md). |
-| Investigation (Phase 9) | PARTIAL | Real `run_investigation_agent`: re-checks a `Finding` via the same read-only capability it was discovered with, transitions `DISCOVERED→SUSPECTED→INVESTIGATING` (and back to `SUSPECTED` if no longer reproducible), writes real `Evidence` linked to the re-check's `ToolExecution`. **Cannot** set `CONFIRMED`/`REJECTED` — unrepresentable by its own output schema, not just a convention. Real `GET /findings/{id}` with evidence. **LLM-wired (Track B):** the model drives the re-check, but its `still_present` must match what the tool observed and it must check the finding's own endpoint, or the run fails; real-model behaviour demonstrated only on local lab pages. See Phase 9 section and [../agents/investigation-agent.md](../agents/investigation-agent.md). |
-| Validation (Phase 10) | PARTIAL | Real `security_header_validation_check` (`requires_validation_mode=True`), real Validation Agent moving `INVESTIGATING→CONFIRMED/REJECTED` (the only agentic path to either), the opt-in gate enforced at **two** independent layers (agent-level + Tool Registry), and the explicit analyst-override `PATCH /findings/{id}/status`. **LLM-wired (Track B):** the model interprets the check, but `confirmed`/`rejected` must agree with what the check observed or the run fails and the finding is unchanged; real-model behaviour demonstrated only on local lab pages. See Phase 10 section and [../agents/validation-agent.md](../agents/validation-agent.md). |
+| Orchestrator | PARTIAL | Sequential in-process stage runner (`services/pipeline.py`), started over HTTP or `admin run-assessment`. A running stage is visible as soon as it starts; cancel stops a running pipeline and blocks further tool calls; runs an API restart abandoned are marked `failed` at startup. Still no queue, retries, prioritization or concurrency, so it stays PARTIAL. See [../agents/orchestrator.md](../agents/orchestrator.md). |
+| Agent framework (runtime for all 7 agents) | PARTIAL (Phase 5) | `AgentSession`: bounded LLM-decision loop, toolset-membership enforcement, typed output contract, writes real `AgentRun`/`ToolExecution` rows. Proven against a scripted provider end-to-end through the real Tool Registry. Track B adds trusted/untrusted prompt construction, request pre-validation fed back to the model, a request guard, and an output cross-check hook. Two providers sit behind the interface: OpenAI-compatible (run against real endpoints, see Track B and the local-model section) and Anthropic SDK (**tested with fakes only**). **What keeps it PARTIAL:** the Anthropic provider has never run (no key). See Phase 5 section and [../architecture/agent-architecture.md](../architecture/agent-architecture.md). |
+| Recon (Phase 6) | PARTIAL | Real `dns_resolution` + new `http_probe` (IP-pinned, stdlib-only) adapters; real Asset/Observation normalization; real `GET /assessments/{id}/assets`. All proven end-to-end against real Postgres + a real local HTTP server. **LLM-wired (Track B):** the model decides which in-scope hosts/URLs to resolve and probe, from the authorized scope in its prompt; automated tests use a scripted model; real-model behaviour is demonstrated only on local lab pages. TCP port discovery exists for `deep` scans only (Nmap connect scan, ADR-027; exercised with a scripted model against a real lab container, never chosen by a real model). No service detection or subdomain discovery. Real-model pass mark not met on attempt 1 (2026-12-01): [agent-evaluation.md](agent-evaluation.md). See Phase 6 section and [../agents/recon-agent.md](../agents/recon-agent.md), [../security/reconnaissance.md](../security/reconnaissance.md). |
+| Vulnerability Discovery (Phase 8) | PARTIAL | Real `security_header_scan` adapter (reuses `HttpProbeAdapter`, the vertical-slice finding class per implementation-blueprint.md §10: missing security headers); real `Finding` writes with dedup/fingerprinting (`(assessment_id, asset_id, source, affected_component)`); real `GET /assessments/{id}/findings`. **LLM-wired (Track B):** the model chooses which discovered endpoints to scan; it cannot originate a finding (only the deterministic normalizer does, from scanner output). Real-model behaviour demonstrated only on local lab pages; four finding classes in `standard` mode (headers, cookie flags, CORS, TLS certificate), two more in `deep`. Real-model pass mark not met on attempt 1 (2026-12-01): [agent-evaluation.md](agent-evaluation.md). See Phase 8 section and [../agents/vulnerability-agent.md](../agents/vulnerability-agent.md). |
+| Investigation (Phase 9) | PARTIAL | Real `run_investigation_agent`: re-checks a `Finding` via the same read-only capability it was discovered with, transitions `DISCOVERED→SUSPECTED→INVESTIGATING` (and back to `SUSPECTED` if no longer reproducible), writes real `Evidence` linked to the re-check's `ToolExecution`. **Cannot** set `CONFIRMED`/`REJECTED` — unrepresentable by its own output schema, not just a convention. Real `GET /findings/{id}` with evidence. **LLM-wired (Track B):** the model drives the re-check, but its `still_present` must match what the tool observed and it must check the finding's own endpoint, or the run fails; real-model behaviour demonstrated only on local lab pages. Since 2026-11-30 the conclusion must cite the finding's own evidence, including its re-check (ADR-036, TESTED). Real-model pass mark not met on attempt 1 (2026-12-01): [agent-evaluation.md](agent-evaluation.md). See Phase 9 section and [../agents/investigation-agent.md](../agents/investigation-agent.md). |
+| Validation (Phase 10) | PARTIAL | Real `security_header_validation_check` (`requires_validation_mode=True`), real Validation Agent moving `INVESTIGATING→CONFIRMED/REJECTED` (the only agentic path to either), the opt-in gate enforced at **two** independent layers (agent-level + Tool Registry), and the explicit analyst-override `PATCH /findings/{id}/status`. **LLM-wired (Track B):** the model interprets the check, but `confirmed`/`rejected` must agree with what the check observed or the run fails and the finding is unchanged; real-model behaviour demonstrated only on local lab pages. Six checks, reviewed 2026-11-30 by the implementing agent (not independently) and pinned by tests ([../security/validation.md](../security/validation.md)). Real-model pass mark not met on attempt 1 (2026-12-01): [agent-evaluation.md](agent-evaluation.md). See Phase 10 section and [../agents/validation-agent.md](../agents/validation-agent.md). |
 | Findings engine (Phase 11) | **VERIFIED** | The complete `DISCOVERED→SUSPECTED→INVESTIGATING→{CONFIRMED,REJECTED}→REPORTED` lifecycle exercised end to end through real service calls; `REPORTED` confirmed terminal; dedup/fingerprinting holds even after a finding is reported (rediscovery bumps `last_seen`, never duplicates); `GET /assessments/{id}/findings?status=` filter. See Phase 11 section and [../data/findings.md](../data/findings.md). |
-| Evidence | PARTIAL | `Evidence` rows (`request_response`, `validation_result`) are written by the Investigation and Validation agents, linked to the producing `ToolExecution`, returned by `GET /findings/{id}` and listed in reports. Not built: the other evidence kinds, and `artifact_ref` is never populated (no raw-artifact store). Confirming requires at least one evidence row (agent path by construction, analyst override by an explicit check). See [../data/evidence-model.md](../data/evidence-model.md). |
+| Evidence | TESTED | `Evidence` rows are written by Investigation, Validation, CVE match, source and cloud runs, linked to the producing `ToolExecution`, returned by `GET /findings/{id}` and listed in reports. Web evidence has an `artifact_ref` to a stored copy of the response head with secrets masked, never the body (ADR-037); other sources have none. `screenshot`, `browser_observation` and `command_output` have no writer (ADR-039). Confirming requires at least one evidence row. See [../data/evidence-model.md](../data/evidence-model.md). |
 | Attack Graph (Phase 12) | **VERIFIED** | Deterministic engine (`build_attack_graph`/`find_attack_paths`) — genuinely no LLM dependency, matching CLAUDE.md's "plain deterministic code" requirement. One curated rule (missing X-Frame-Options → clickjacking-assisted action). Bounded BFS path search; evidence level honestly derived from the causing finding's real status (never fabricated). Real `GET /assessments/{id}/attack-paths`. See Phase 12 section and [../data/attack-graph.md](../data/attack-graph.md). |
 | Risk Engine (Phase 13) | **VERIFIED** | `risk_model_v1`: deterministic, no LLM, formula finalized and documented in [../security/risk-analysis.md](../security/risk-analysis.md) (severity × confidence × asset criticality/exposure × attack-graph evidence bonus, clamped 0–10). Golden-value + monotonicity tests; real integration with Phase 12's attack graph (score rises once a finding is actually on a verified edge). `risk_score`/`risk_breakdown` returned inline by `GET /findings/{id}`. See Phase 13 section. |
-| Reporting (Phase 14) | PARTIAL | Deterministic report assembly, JSON + Markdown output with untrusted-content escaping, grounded-citation check for an AI executive summary, immutable `Report` snapshots, `POST /assessments/{id}/reports` + `GET /reports/{id}`. `POST /assessments/{id}/reports` passes the configured provider, so an AI executive summary is generated when an LLM is enabled (seen with Gemini and the local model on lab data) and skipped when none is. SARIF/PDF not built. See Phase 14 section. |
-| Tool Registry (Phase 3) | **VERIFIED** | Adapter contract (`ToolAdapter` Protocol), registry, Scope Guard integration, intrusiveness-ceiling + validation-gate checks, `ToolExecution`-row audit trail. Two real adapters now: DNS resolution and IP-pinned HTTP probing (Phase 6), both stdlib-only, no new dependency. See Phase 3 section below. |
-| Docker Sandbox (Phase 4) | **VERIFIED** (standalone) | `ContainerSandbox`: one container per run, non-root, read-only filesystem + writable `/tmp`, `--network none` by default, memory/CPU/PID limits, argv-list-only invocation, a wall-clock timeout that kills the *container* (verified: no orphaned containers after a kill). `FixtureReplaySandbox` for Docker-free tests. **Still not wired into any tool adapter** — both adapters that exist (Phase 3, Phase 6) are stdlib calls, not subprocesses. See Phase 4 section below. |
+| Reporting (Phase 14) | TESTED (MVP scope) | Deterministic report assembly, JSON + Markdown output with untrusted-content escaping and golden-file tests, grounded-citation check for an AI executive summary, immutable `Report` snapshots, a recorded `reporting` agent run, fixed remediation text (ADR-038). Not VERIFIED: no report has been generated against a running system since these changes (the AI summary was seen earlier with Gemini and the local model). SARIF is an export, PDF is after the MVP. See Phase 14 section. |
+| Tool Registry (Phase 3) | **VERIFIED** | Adapter contract (`ToolAdapter` Protocol), registry, Scope Guard integration, intrusiveness-ceiling + validation-gate checks, `ToolExecution`-row audit trail. Adapters: DNS resolution, IP-pinned HTTP probing, the security-header scan and its validation check (all stdlib), `port_scan` (Nmap in the sandbox, deep scans only), and three AWS checks (`cloud_s3_check`, `cloud_sg_check`, `cloud_iam_check`; `MOCKED`). See Phase 3 section below. |
+| Docker Sandbox (Phase 4) | **VERIFIED** (standalone) | `ContainerSandbox`: one container per run, non-root, read-only filesystem + writable `/tmp`, `--network none` by default, memory/CPU/PID limits, argv-list-only invocation, a wall-clock timeout that kills the *container* (verified: no orphaned containers after a kill). `FixtureReplaySandbox` for Docker-free tests. Wired into one adapter, `port_scan` (ADR-027), since 2026-11-26; it also always runs with `--pull never` and `--cap-drop ALL`. The other adapters are in-process stdlib calls. See Phase 4 section below. |
 | Observation / event system (Phase 7) | **VERIFIED** | Generalized `ObservationNormalizer` (capability -> handler registry), extracted from Phase 6's Recon-specific version; an event-log read service (`list_assessment_events`) assembling `assessment.*`/`agent.*`/`tool.*`/`asset.*`/`observation.*` events from existing rows, no new table. Internal only — no public REST route yet (Phase 15's dashboard). See Phase 7 section below and [../data/observations.md](../data/observations.md). |
-| CLI (P16) | **VERIFIED** (MVP scope) | `offensivex` console script (`cli.py`), a thin client over the API: status, login, targets, scope authorizations, assessments incl. `run --wait`, findings, reports, audit, plus local `admin create-user`. Exit codes 0–7. Verified with the installed executable, an in-process workflow test and a real Gemini run. See [../interfaces/cli.md](../interfaces/cli.md). |
+| CLI (P16) | **VERIFIED** (MVP scope) | `offensivex` console script (`cli.py`), a thin client over the API: `scan` (create, run, wait, findings, report), status, login, targets, scope authorizations, assessments incl. `run --wait`, findings, reports, audit, plus local `admin create-user`. Exit codes 0–7. Verified with the installed executable, an in-process workflow test and a real Gemini run. See [../interfaces/cli.md](../interfaces/cli.md). |
 | ML research notebooks + advisory layer (not a roadmap phase) | **PARTIAL — EXPERIMENTAL; advisory layer IMPLEMENTED, off by default** | Three research notebooks in [`notebooks/`](../../notebooks/README.md) (CVE severity, exploit likelihood, contextual risk). **Full-data runs completed on Kaggle 2026-10-14 (CPU, `FAST_DEV=False`, dataset fingerprint `85bab2ed…`):** 01 — test MAE 0.987 (CI 0.977–0.997), R² 0.407, macro-F1 0.519 vs dummy 0.156; 02 — test PR-AUC 0.077 (CI 0.046–0.125) vs chance 0.0029, ROC-AUC 0.915, at the chosen threshold recall 0.72 / precision 0.027 (7.8 % of CVEs flagged); 03 — suitability gate **failed**, **no model trained** (public data has no contextual labels). These are modest, research-grade numbers, not production claims. Outputs saved per notebook under `artifacts/ml-research/` (git-ignored). **Integration (ADR-026):** an optional, advisory-only layer (`offensivex.ml_advisory`, `GET /findings/{id}/ml-advisory`) loads the 01/02 models per the [integration contract](ml-integration-contract.md) — checksum-pinned, scikit-learn-version-checked, fails closed to "no estimate", **disabled by default**, never touching `severity`/`cvss_score`/`status`/`risk_score`. Contract §9 acceptance gates are **not** all met (no out-of-time re-validation, no stakeholder threshold sign-off, no security review of the loader); enabling it is an explicit operator decision. Notebook 03 has no model to integrate; `risk_model_v1` and ADR-009's critical path are unchanged. |
-| Cloud Security | NOT STARTED | Planned direction only; no provider interface exists. See [roadmap.md](roadmap.md) P17. |
-| CI/CD | NOT STARTED | See [roadmap.md](roadmap.md) P18. |
-| MCP / external integrations | NOT STARTED | Deliberately deferred — see [roadmap.md](roadmap.md) P19. |
+| Cloud Security (P17) | TESTED against fakes; integration `MOCKED` | Three read-only AWS checks, `aws_account` scope rule, deterministic run with no LLM, off by default ([../security/cloud-security.md](../security/cloud-security.md), ADR-028). **Never run against real AWS.** Findings cannot be confirmed. |
+| CI/CD (P18) | IMPLEMENTED, not verified | `ci.yml`: backend and frontend jobs plus (added 2026-11-26) a script lint step, `pip-audit`, `npm audit --audit-level=high`, sandbox image builds and an API image build job; read-only permissions, Betterleaks and zizmor jobs are CONFIGURED (see "Overnight 2026-11-28"). Static security rules are ruff's `S` set. The new steps have never run on GitHub. The API image build passes locally. |
+| MCP / external integrations | NOT STARTED (design PROPOSED) | Nothing built. Proposed design: [../interfaces/mcp.md](../interfaces/mcp.md). |
 
 ## Phase 0 — project foundation (VERIFIED, across three sessions)
 
@@ -171,11 +173,11 @@ What exists, concretely, under `backend/`:
 
 **Final test results:** `pytest -vv` → **`155 passed, 0 skipped`** (144 from Phases 0–3 plus 11 new Phase 4 tests), the sandbox tests run for real against a live Docker daemon (not skipped) — including manually confirming, outside pytest, that a `sleep 30` was killed at 2.2s with exit code 137, and that `docker ps -a` shows no leaked container afterward. `ruff check .` clean, `ruff format --check .` clean, `mypy src` clean (30 source files).
 
-**Known, documented limitation (not claimed as solved):** the output-size cap truncates *after* reading stdout/stderr fully into memory, not via a bounded streaming read — docs/tools/sandbox.md's "cannot exhaust host resources" guarantee (e.g. against a decompression-bomb response) is only partially met. Worth revisiting once a real tool adapter (Phase 6+) can actually produce output large enough for it to matter; flagged in `container.py`'s module docstring.
+**Known, documented limitation (not claimed as solved):** the output-size cap truncates *after* reading stdout/stderr fully into memory, not via a bounded streaming read — docs/tools/sandbox.md's "cannot exhaust host resources" guarantee (e.g. against a decompression-bomb response) is only partially met. Worth revisiting once a real tool adapter (Phase 6+) can actually produce output large enough for it to matter; flagged in `container.py`'s module docstring. **Fixed 2026-11-27:** both streams are now capped while they are read (see the wave 3 section).
 
 **Deliberately not done in Phase 4** (per implementation-blueprint.md §11's P4 row: "none new" DB/API/agent): not wired into any tool adapter yet — the only adapter that exists (DNS resolution, Phase 3) is a stdlib call, not a subprocess, so there is nothing for it to containerize. This becomes the execution primitive real tool adapters (Nmap, Nuclei, ...) call starting Phase 6+. Network egress restricted to *approved* destinations specifically (vs. just "off by default") is also not implemented — doing that precisely (vs. a blanket `--network none`) needs a real per-destination network policy mechanism, which is premature before any adapter needs network access at all.
 
-## Phase 5 — agent framework (VERIFIED, with one unresolved dependency)
+## Phase 5 — agent framework (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -191,7 +193,7 @@ What exists, concretely, under `backend/`:
 
 **Deliberately not done in Phase 5** (per implementation-blueprint.md §11's P5 row: "none new" DB/API, agent column only "applies framework to simplest agent (Recon)"): no real Recon Agent (full toolset, full prompt from docs/agents/recon-agent.md) — `RECON_PROOF_DEFINITION` is a deliberately minimal stand-in; that is Phase 6. The Sandbox (Phase 4) still isn't wired into anything — `dns_resolution` is still a stdlib call, not a subprocess.
 
-## Phase 6 — Recon Agent (mechanics VERIFIED; agentic reasoning not yet possible)
+## Phase 6 — Recon Agent (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -226,7 +228,7 @@ What exists, concretely, under `backend/`:
 
 **Deliberately not done in Phase 7** (per implementation-blueprint.md §11's P7 row: API surface is "event query (internal)" only): no public REST endpoint for the event feed — that is Phase 15's Agent Activity dashboard view's job, once there is a dashboard to call it. The event log is a read-side query over existing rows, not a new persistence mechanism — real-time push (SSE/WebSocket) is explicitly deferred (section 6: "no event ... is real-time required for correctness, only for UX polish").
 
-## Phase 8 — Vulnerability Discovery (mechanics VERIFIED; agentic reasoning not yet possible)
+## Phase 8 — Vulnerability Discovery (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -241,7 +243,7 @@ What exists, concretely, under `backend/`:
 
 **Deliberately not done in Phase 8** (per implementation-blueprint.md §10: "a single non-intrusive web-scanner check," not "all four candidates" in docs/tools/scanners.md): no Nuclei/Semgrep/Trivy integration — one finding class only, by design, to prove the chain before widening scanner breadth. Severity is a fixed `MEDIUM` placeholder (no CVSS applies to a configuration-hardening gap) pending the Risk Agent's real taxonomy (Phase 13). The agent's *decisions* (which endpoint to scan, when to stop) are still scripted, same queued LLM gap as Phases 5–7.
 
-## Phase 9 — Investigation (mechanics VERIFIED; agentic reasoning not yet possible)
+## Phase 9 — Investigation (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -257,7 +259,7 @@ What exists, concretely, under `backend/`:
 
 **Deliberately not done in Phase 9**: multi-observation correlation (the DISCOVERED -> SUSPECTED step is instantaneous here because Phase 8's vulnerability class is already one-observation-per-finding; a scanner producing multiple raw signals for one real finding would need real correlation logic, not built yet — no finding class requires it so far). The agent's *decisions* are still scripted, same queued LLM gap as every prior agent phase.
 
-## Phase 10 — Validation + Evidence (mechanics VERIFIED; agentic reasoning not yet possible)
+## Phase 10 — Validation + Evidence (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -327,7 +329,7 @@ What exists, concretely, under `backend/`:
 
 **Deliberately deferred, not faked (named explicitly in risk-analysis.md's "Factors deferred to a later version"):** exploitability (no exploit-prediction/KEV data source), blast radius/downstream impact beyond one hop (Phase 12's graph has only one rule — no real multi-hop chains exist to measure), and sensitive-data exposure (no asset carries a "holds sensitive data" flag in the schema). Each gets a neutral default, flagged in `risk_breakdown.unknowns_defaulted`, rather than a guessed non-neutral value — guessing would be exactly the overclaiming Guardrail.md §3 forbids.
 
-## Phase 14 — Reporting (mechanics VERIFIED; AI prose not yet possible)
+## Phase 14 — Reporting (as first built; current status in the component table)
 
 What exists, concretely, under `backend/`:
 
@@ -467,7 +469,7 @@ Design: [ADR-025](../Decision.md), [../interfaces/dashboard.md](../interfaces/da
 - The pipeline runs inside the API process; a restart during a run leaves the assessment `running` with nothing executing, and the double-launch guard is per process (single worker only).
 - CLI session file: owner-only (`0600`, or `icacls` owner-only on Windows); the session token is still a bearer secret on disk. The CLI is audited through the API, but `admin create-user` is local and unauthenticated by design (it needs database access).
 - Dashboard: attack paths are a table, no graph; no SSE (3 s polling); no browser E2E or automated accessibility audit; component tests stub `fetch`. Browser checks were done by driving the real UI once (screenshots were unavailable in the pane, so structure/text was verified through the page text, not visually).
-- Generating a report sets the assessment's findings to `REPORTED` (existing behaviour, Phase 11/14).
+- Generating a report set the assessment's findings to `REPORTED` at that time (Phase 11/14); changed on 2026-11-28 (ADR-035).
 - The Anthropic provider remains unrun; a real-LLM run is not part of the default suite.
 
 ## Local-model option and demo launcher (IMPLEMENTED; uncommitted on 2026-11-26)
@@ -492,16 +494,35 @@ Design: [ADR-025](../Decision.md), [../interfaces/dashboard.md](../interfaces/da
 
 After the confirm-without-evidence fix later the same day: `pytest` **682 passed, 1 skipped, 3 deselected**; `ruff check`, `ruff format --check`, `mypy src` clean. The demo rehearsal above ran before that fix.
 
-The suite still writes some rows into the **development** database: `tests/integration/test_phase2_api.py` and the `test_settings` fixture in `tests/conftest.py` hard-code its URL.
+### Later on 2026-11-26: remaining-phase work
+
+| Item | Result |
+|---|---|
+| `GET /assessments/{id}/events` and the dashboard's Activity tab (P7/P15) | built and tested |
+| `port_scan` (ADR-027) | 23 unit tests, plus 3 against real Docker, Nmap, PostgreSQL and a throwaway lab container |
+| Tests writing into the development database | fixed: no users, targets or assessments appeared there during a full run |
+| `scripts/demo.py` lint and format | clean |
+| `pytest` | **709 passed, 1 skipped, 3 deselected** |
+| `ruff check`, `ruff format --check`, `mypy src` (84 files), `alembic check` | clean |
+| frontend `tsc`, `vitest` (30), `vite build` | pass |
+| `docker build backend` | passes |
+
+After that run, one fix to `port_scan` (a loopback or IPv6 target was wrongly reported as a scope violation, failing the whole run) added one test; the 27 port-scan tests, ruff and mypy pass.
+
+A demo rehearsal on this code (standard mode, so `port_scan` was not exercised): all checks passed, run 495 s. The model again probed pages that do not exist (`/about`, `/login`, 404 in the lab log), giving 9 confirmed findings across 3 URLs instead of 3.
+
+Cloud security (P17, ADR-028) was built after that, against `moto` only: `pytest` **739 passed, 1 skipped, 3 deselected**; ruff and mypy (86 files) clean; frontend 30 tests and build pass; the development database upgraded to `0007_cloud_scope` with no drift. No demo rehearsal ran after it.
+
+**Deliberately not built (as of that run):** P19 (MCP), last in the roadmap (a PROPOSED design now exists, see "Overnight 2026-11-28"); SARIF/PDF were FUTURE for the MVP (SARIF export exists since wave 5).
 
 ## GAP IDENTIFIED
 
-- **Phases 0–16 exist now (project foundation through reporting, plus the dashboard and CLI at MVP scope); only cloud security (P17) and later are still design only, not code.** Treat every diagram, API table, and CLI example for P17+ as a specification, not evidence of functionality.
+- **Phases 0–16 exist now (project foundation through reporting, plus the dashboard and CLI at MVP scope); CI/CD (P18) is implemented but not verified on GitHub; cloud security (P17) is built but only tested against a fake AWS, and P19 is not started.** Treat P17 and P19 text as specification, not evidence of functionality.
 - **Real-LLM evidence is thin.** A real model (Gemini, OpenAI-compatible endpoint) has driven the full pipeline once end to end against a local lab page and passed the 3 `real_llm` tests, and a local Ollama model has completed lab rehearsals (below), but that is a handful of runs on small models against trivial pages; the Anthropic provider has never run. Treat agent behaviour as demonstrated, not characterised.
-- **Confirm-without-evidence (fixed 2026-11-26, uncommitted):** the analyst override could set `confirmed` on a finding with no evidence (reproduced after a failed Investigation run). `override_finding_status` now refuses with 422 "Evidence required". **Still open:** a failed Investigation run leaves the finding `INVESTIGATING` with zero `Evidence`, although [../data/findings.md](../data/findings.md) says every finding past `DISCOVERED` has evidence; such a finding can still be set `rejected` or reported.
+- **Confirm-without-evidence (fixed 2026-11-26, uncommitted):** the analyst override could set `confirmed` on a finding with no evidence (reproduced after a failed Investigation run). `override_finding_status` now refuses with 422 "Evidence required". Closed later: a failed Investigation run now leaves the finding `SUSPECTED`, and `INVESTIGATING` is entered only after a re-check observed the condition and recorded evidence.
 - **Recon can probe guessed paths:** in the 2026-11-25 rehearsal, against a lab that serves only `/`, the local model also probed `/admin`, `/api` and `/login` (404 in the lab log); they became assets and 9 of its 12 findings. The 2026-11-26 rehearsal probed only `/` (1 asset, 3 findings), so results vary between runs.
 - **Authentication/RBAC now exists** (Track A) — the previous "every route is unauthenticated" gap is closed. Remaining: MFA/SSO, self-service password change, IP-level rate limiting (Phase 16), see access-control.md.
-- **The Sandbox isn't wired into anything yet** — every adapter so far (DNS resolution, HTTP probe, security header scan/validation) is a direct stdlib call, not a subprocess, so there is still nothing for the Phase 4 sandbox primitive to containerize. This becomes relevant the moment a capability that spawns a real tool subprocess (Nmap, Nuclei, ...) is added.
+- **Sandbox use is partial:** `port_scan` runs in a container with no egress filter (ADR-027); testssl.sh, katana and ZAP run behind the egress filter (ADR-031). The HTTP, DNS, header, cookie, TLS-certificate and CORS adapters run in-process.
 - **Audit log exists but is not tamper-evident against a DBA** — `audit_log` is append-only at the database level (trigger) and records who did every sensitive action and who was refused, but it is not hash-chained, and agent actions are still traced through `AgentRun`/`ToolExecution`/`Evidence` rather than `audit_log`.
 - **The specific scanners/libraries named in [../tools/tool-registry.md](../tools/tool-registry.md) and [../tools/scanners.md](../tools/scanners.md) (Nmap, Nuclei, Semgrep, Trivy, Playwright) are candidate choices, not confirmed integrations.** They may change when each is actually implemented and tested.
 - **The risk model is `risk_model_v1`** (finalized in Phase 13, see [../security/risk-analysis.md](../security/risk-analysis.md)); exploitability, blast radius beyond one hop, and sensitive-data exposure still use neutral defaults flagged in `risk_breakdown.unknowns_defaulted`. An LLM narrative never changes a score.
@@ -515,3 +536,252 @@ A full architecture-to-implementation consistency review has been completed: [im
 ## Relationship to the previous (pre-pivot) documentation
 
 `docs/PRD.md`, `docs/Architecture.md`, `docs/Design.md`, `docs/Plan.md`, and `docs/Phases.md` describe an earlier, non-agentic direction and are marked superseded in place, with a pointer to this tree. `docs/Guardrail.md` and `docs/Decision.md` were kept and updated (see ADR-021 in [../Decision.md](../Decision.md)) because the safety rules and decision history both carry forward.
+
+## Tool expansion, wave 1 (2026-11-27, uncommitted)
+
+Plan: [../plans/2026-11-26-tool-expansion.md](../plans/2026-11-26-tool-expansion.md). This section wins over older statements above (one finding class, one graph rule, `risk_model_v1`, no drawn graph).
+
+| Component | Status | Notes |
+|---|---|---|
+| Authorization re-checked on every tool call (status, validity window, non-empty scope) | TESTED | Closes an older gap. There is still no API to revoke an authorization |
+| Response handling: final response required, cookie values and sensitive header or query values masked, 30 s probe deadline | TESTED | Path tokens are not redacted; rows written earlier are not rewritten |
+| Cookie-flag, TLS-certificate and CORS finding classes, each with a validation check | TESTED | Local lab servers only. No weak-protocol or cipher check |
+| Passive fingerprinting and CVE matching (ADR-029), migration `0008` | TESTED with synthetic data; NVD integration `MOCKED` | No real NVD feed has been imported; `apache` and `php` CPE names unverified |
+| `risk_model_v2` with KEV and EPSS (ADR-030), migration `0009` | TESTED with synthetic data; feeds `MOCKED` | Import does not re-score stored findings |
+| Attack graph rules `v2`; stale edges removed on rebuild | TESTED | |
+| Drawn attack graph (cytoscape 3.35.0) with real hops | IMPLEMENTED | Not yet viewed in a browser |
+
+**Verification (2026-11-27):** `pytest` 1386 passed, 1 skipped, 3 deselected; `ruff`, `mypy src` (99 files) clean; `alembic` upgrade, check, downgrade base, upgrade on the test database; frontend typecheck, 43 tests, build. Not run: real LLM tests, GitHub Actions, a real-data CVE run, a manual dashboard walk-through. One read-only security review was run and its findings fixed; the fixes were not independently re-reviewed.
+
+**Before using the app:** the development database was at `0007` when wave 2 ended; run `alembic upgrade head` (now to `0010`).
+
+**Known open:** `npm audit` reports 6 issues (2 critical) in vitest, vite and react-router packages, which the CI audit step would fail on. Other docs (api, findings, tool-registry, network-safety, agents, README) still describe the state before wave 1.
+
+**Not built at the end of wave 1:** waves 2 to 5, P18 beyond configuration, P19. Wave 2 progress is below.
+
+## Tool expansion, wave 2 (2026-11-27, uncommitted)
+
+This section wins over wave 1 above where they differ (a weak-protocol and cipher check now exists, and the documents were brought up to date for wave 1).
+
+| Component | Status | Notes |
+|---|---|---|
+| Egress filter (ADR-031): per-run isolated network and proxy, approved host, address and port only, plain HTTP limited to GET and HEAD | TESTED on real Docker (Docker Desktop 29.7.2) | Not run on native Linux. HTTPS methods and tunnel contents are not inspected. `port_scan` is not behind it |
+| testssl.sh TLS configuration check, deep scans only | IMPLEMENTED (local lab) | testssl calls its proxy support experimental. A re-check never rejects a finding |
+| katana crawl, deep scans only | IMPLEMENTED (local lab) | The adapter drives the crawl because recursing katana sent POST and PUT. The state-changing-link filter is a word list, not a guarantee (`/add-user` passes). katana does not verify certificates |
+| ZAP passive check (rules 2, 10023, 90022), deep scans only | IMPLEMENTED (local lab) | No spider or active scan. A re-check never rejects. Findings on 4xx and 5xx pages are dropped. ZAP does not verify certificates |
+| Unenforceable exclude rules refused at creation and at execution | TESTED | Closes an older gap: such rules were accepted and silently ignored. A stored one now denies every call until reauthorized |
+| Report Coverage section (failed or denied tool runs, crawl gaps) | TESTED | Tool runs still marked running are not listed |
+
+**Not built in wave 2, and why:**
+
+| Tool | Reason |
+|---|---|
+| Nuclei | Its templates were not approved for download, and the image has none |
+| Playwright | Browser binaries were not approved. mitmproxy was approved but only served this evidence capture |
+| Retire.js | Not attempted. The package was approved; it likely also fetches its vulnerability list at run time (not verified here), which would need its own approval |
+| dnsx | Uses UDP, which cannot pass the filter; DNS resolution already exists |
+| subfinder | Sends target names to third parties and needs open egress to them |
+| ProjectDiscovery httpx | Duplicates `http_probe` |
+
+**Verification (2026-11-27):** `pytest` 1797 passed, 1 skipped, 3 deselected (real-Docker lab tests included); `ruff`, `mypy src` (105 files) clean; `alembic` upgrade, check, downgrade base, upgrade on the test database; frontend typecheck, 43 tests, build; no Docker objects left; development database unchanged. Three read-only security reviews ran in wave 2 and their findings were fixed; the last round of fixes was not independently re-reviewed. Not run: real LLM tests, GitHub Actions, any public target, native Linux Docker.
+
+**Known open in wave 2:** `http_probe` header redaction keeps `;jsessionid` (for example in `Location`); ZAP `unsupported` URLs are not stored or reported; a re-check served from the per-origin cache does not re-read the authorization (it sends no traffic); a server that drops handshakes for one TLS option can look as if it does not offer it; scanner images must be present locally by digest.
+
+The dashboard does not show the report's Coverage section. Undo snapshot of the whole tree at this point: `.superlite/backups/wave2-end`; there is none between wave 1 and wave 2.
+
+**Not built:** parts of wave 5 (see its section), P18 beyond configuration, P19. Source and image scanning: see the wave 3 section; cloud verification: see the wave 4 section.
+
+## Wave 3, offline part (2026-11-27)
+
+| Item | Status | Note |
+|---|---|---|
+| `source_tree` / `container_image` permission, filtered copy, image export (ADR-033) | IMPLEMENTED | Hard-linked files are now skipped |
+| Deterministic run with Hadolint and Syft, report coverage and package inventory ([source security](../security/source-security.md)) | IMPLEMENTED | Real run through the API: synthetic folder and one local image |
+| Migration `0010` (asset type `code_artifact`) | TESTED | Upgrade, check, downgrade with data on the test database. Not applied to the development database |
+| Checkov: 12 chosen Terraform and Kubernetes checks, locally built image (ADR-033 amendment) | IMPLEMENTED | Real run through the API on a synthetic tree: all 12 checks became `SUSPECTED` findings, 2 file-requested skips are listed as not checked and are not findings, planted configuration changed nothing and ran no code, run `completed_with_errors` for a remote and an out-of-tree module; broken and hidden manifests reported as not checked |
+
+**Full run, 2026-11-27, after both review rounds and their fixes:** backend `pytest` 2300 passed, 1 skipped, 3 deselected; ruff, format and mypy (111 files) clean; Alembic upgrade, check, downgrade to base and upgrade on the test database; dashboard typecheck, 44 tests and build. The development database was unchanged and no test container or network was left. "Not re-reviewed" below still applies to the last round of fixes. Not run: native Linux, GitHub Actions, a large image.
+
+### Security review fixes (2026-11-27)
+
+| Item | Status | Note |
+|---|---|---|
+| Source authorization bound to the resolved root; migration `0011` | TESTED | Checked at approval, assessment creation, run and every tool call. A record without a root permits nothing. Test database only; not applied to the development database |
+| Syft name, version and type allow-list; truncated or dropped entries and an empty image inventory are gaps | TESTED | Fake sandbox; the real-image tests still pass |
+| More Dockerfile names; `.git` never in scope; entry cap and copy deadline; Markdown HTML escaping | TESTED | |
+| Output cap applied while streaming, for every `ContainerSandbox` user | TESTED | Real Docker: an overflowing container was killed and removed |
+| A source or image assessment that may no longer run ends `failed` | TESTED | |
+| Downgrading `0010` cancels unfinished source and image assessments and revokes or rejects their authorizations | TESTED | Test database |
+
+The two high-severity fixes and the streamed output cap were then re-checked by a read-only reviewer, which found the three smaller gaps fixed below. The whole suite has since passed with them.
+
+Later the same day (TESTED, not re-reviewed; unit and the source, sandbox and code integration tests: 1823 passed): the copy requires the root it resolves to be the approved one; roots are compared exactly, including case; Syft withholds known token shapes, over-long values and `N:password`-like versions.
+
+Second review round (2026-11-27, TESTED, not re-reviewed; 1838 unit tests and the code, source-permission and sandbox integration tests, 61, with the real images; ruff and mypy clean):
+
+- Terraform, YAML and JSON are read in linear time (5 MB hostile files, a few seconds each at most).
+- Coverage is per Kubernetes document and per Terraform resource block, not per file.
+- Remote modules behind comments or bare labels, and escaped YAML keys, no longer escape the gaps.
+- A check skipped by the file is no longer a finding: it is listed as not checked and the run is `completed_with_errors`. Findings recorded this way by earlier runs are not removed.
+- Syft also withholds `ghu_` and `ghr_` tokens.
+
+Checkov coverage round (2026-11-27, TESTED, not re-reviewed; unit tests and `test_code_run.py`, 1921, with the real images; ruff, format and mypy clean; afterwards the whole backend suite passed again: 2348 passed, 1 skipped, 3 deselected):
+
+- A manifest file containing the word `List` is never confirmed, however the `kind` or `items` is written.
+- A Terraform or manifest file that is not strict UTF-8 without NUL, UTF-16 and UTF-32 with a byte order mark included, is a gap and is still given to Checkov. Alone, such a file is a gap even when Checkov would read it as text we never see.
+- Documents and resource blocks held in memory are capped per file (2,000) and per run (20,000); a file over either is a gap.
+
+**Known open (source and image scanning):**
+- A change between a check and the use that follows it, by someone who can write under the source root or move the root itself, is not prevented.
+- The binding is to the root's path, not to the folder's identity: a different folder put at the same path is accepted.
+- Concurrent image exports are not limited (up to 2 GB of temporary disk each).
+- The copy deadline is checked between entries: a single blocked file system call is not interrupted.
+- A secret written as a plain name or version with no known token shape is still stored.
+- Checkov: Terraform and manifests are read by our own text scan, not a parser, with no overall time limit across files; repositories with the word `List` in a manifest file (comments included), a non-UTF-8 `.yaml`, `.yml`, `.json` or Terraform file (even in `node_modules`), more entries than the caps, or kinds that have no check are never a complete run; the report does not say which of these made a file unconfirmed; a `generateName`-only `Deployment` with template labels makes Checkov hang until its time limit, losing the whole result (reported as a gap); `*_override.tf` files are not merged, so a finding can name an overridden value; a check that fails inside Checkov is not detected; an `aws_s3_bucket_acl` whose bucket is not in the tree is not reported, as a finding or a gap; when two documents share a name, a finding can carry the later line; the protection against the tree's `.checkov.yaml` depends on a quirk of 3.4.11; CI does not build the image, so the real-image tests skip there.
+- A script named like a Dockerfile (for example `dockerfile-lint.py`) is linted and reported as not parsed.
+- A refused authorization approval is not written to the audit log, and a `rule_type` value can still form a Markdown link in a report.
+- Not updated for source and image scanning: `docs/data/data-model.md` (asset type `code_artifact`, `authorizations.source_root`), `docs/interfaces/api.md`, `docs/DATABASE_SCHEMA.md`, `docs/USER_GUIDE.md`, `docs/reporting/reporting.md`.
+
+## Wave 4: cloud verification and Cartography (2026-11-27)
+
+The cloud build (P17, [cloud security](../security/cloud-security.md)) was audited read-only, fixed, re-checked and fixed again. It is still `MOCKED`: **nothing has run against real AWS.**
+
+| Item | Status | Note |
+|---|---|---|
+| AWS library logs held at WARNING, so `DEBUG` no longer prints the session token | TESTED | |
+| Configured endpoint overrides and extra botocore data paths ignored; one session per check | TESTED | Fake credentials; signed requests resolve to `amazonaws.com` with a planted ruleset |
+| Stored error reasons are the exception class and AWS error code only | TESTED | |
+| An incomplete IAM summary is not a clean root check; one failed region keeps the others' findings | TESTED | |
+| Every unchecked resource and unfinished check listed under report Coverage, also when a run stops; empty sections no longer say nothing was unchecked | TESTED | |
+| Negative tests: authorization states, empty scope, region, exclude, owner and identity failures, no credential stored or logged, `0010` downgrade leaves cloud rows alone, only `cloud_aws.py` imports boto3 | TESTED | |
+| Cartography | Dropped | Needs Neo4j (against ADR-003) and a real account. Nothing installed |
+
+**Full run after the last fix:** backend `pytest` 2390 passed, 1 skipped, 3 deselected (the computer slept for 55 minutes during it); ruff, format and mypy (111 files) clean; development database unchanged; no test container or network left. The dashboard was not rerun: it did not change. The last fix round was not re-reviewed.
+
+After that full run, one more change (TESTED, not re-reviewed): without boto3 installed a cloud run ends `failed` with the install hint and all three checks listed as not run (the round before had left it `completed_with_errors`). 16 cloud, report, code-run and pipeline test files: 512 passed; ruff and mypy clean.
+
+**Known open (cloud):**
+- Authorization is re-read between the three checks, not inside one; expiry or revocation mid-check does not stop its calls.
+- No budget on buckets, calls or time beyond 100 pages per listing.
+- `HTTPS_PROXY` and `AWS_CA_BUNDLE` are honoured: whoever controls the server environment can read the traffic and session token.
+- The stored run error is still cut at 1000 characters; the full list is in the run notes and the report.
+- Cloud findings cannot be confirmed or rejected.
+- Prowler, PMapper and Cloudsplaining stay `PLANNED`: they need a real account.
+
+## Wave 5, offline part: exports (2026-11-28)
+
+Only the tasks that need no download were done. Exports are described in ADR-034 ([Decision.md](../Decision.md)).
+
+| Item | Status | Note |
+|---|---|---|
+| SARIF, CycloneDX (inventory only), DefectDojo and BloodHound file exports, API and CLI | TESTED | Not validated against official schemas; never imported into the target tools |
+| MITRE ATT&CK T1190 on CVE attack-graph rules and path hops | TESTED | Header rule unmapped |
+| NetworkX (T56) | Not added | Every attack-graph edge is one hop; there are no multi-hop rules |
+| gVisor (T57) | Unavailable | Docker Desktop 29.7.2 on this machine lists the `runc` and `nvidia` runtimes only; `runsc` was not installed |
+| Betterleaks and zizmor in CI (T50) | CONFIGURED | Never run in GitHub; see "Overnight 2026-11-28" |
+| garak and PyRIT (T51) | PLANNED | Not installed |
+| Hypothesis (half of T55) | TESTED | Scope parser and Scope Guard; see "Overnight 2026-11-28" |
+| Schemathesis (half of T55) | PLANNED | Not installed |
+| Dashboard end-to-end and accessibility tests (T52) | PLANNED | Needs browser binaries, not approved |
+| `lab` compose profile (T53) | PLANNED | Not done; crAPI is not approved (Juice Shop image is present) |
+
+**Full run after the last code change:** backend `pytest` 2413 passed, 1 skipped, 3 deselected; ruff, format and mypy (112 files) clean; development database unchanged. The dashboard was not rerun: it did not change. The fixes made after the security review were not re-reviewed.
+
+**Known open (exports):**
+- Fixed (2026-11-28, TESTED with targeted tests): a second report listed no confirmed vulnerabilities, lost their remediation and gave version-match advice to rejected findings. Reports now recover the earlier status from report provenance or JSON; where it is not recorded they say so and give no version-match advice for that finding. The lifecycle is unchanged.
+- Decided by the owner and changed (2026-11-28, ADR-035, TESTED): generating a report no longer sets findings to `reported`, so verdicts stay visible and an `investigating` finding can still be confirmed or rejected afterwards. Findings already `reported` are not converted back. Full backend run after this change: 2458 passed, 1 skipped, 3 deselected, 1 xfailed; ruff, format and mypy clean. Not independently reviewed; the dashboard did not change and was not rerun.
+- Fixed 2026-11-30: an analyst override now rebuilds the attack graph, paths and risk scores (not while the assessment is still running).
+- Refused exports are not audited.
+- Exports, like reports, do not re-check that the authorization is still valid: they read stored results.
+- The dashboard has no export button.
+
+## Overnight 2026-11-28
+
+Uncommitted.
+
+**T55, Hypothesis half (TESTED, targeted tests only).** `backend/tests/unit/test_scope_properties.py` (derandomized, no example database, DNS blocked) covers host, URL and port-list parsing, scope-rule validation and the allow/deny decision: no include denies; a matching exclude beats includes; look-alike hosts are not allowed; ports outside the rule are denied; arbitrary input raises only the module's error types. Installed: `hypothesis` 6.170.22 and `sortedcontainers` 2.4.0. Defects found and fixed:
+
+- `parse_host` accepted some non-ASCII input (the Kelvin sign became `k`, non-ASCII spaces were stripped). The normalized host was still the one checked and connected to.
+- `parse_http_url` silently dropped text around brackets (`a.test[2001:db8::1]`) and read `[v1.name]` as a DNS name. Again checked and connected host were the same.
+- A wildcard include matched strings that are not hosts (`.example.test`, `evil.test/.example.test`). The adapters reviewed pass parsed hosts, so no path to this was seen.
+- A wildcard include such as `*.0.0.1` (accepted at creation) matched IP addresses.
+- **Exclude bypass at connect time:** with a domain include and an IPv4 exclude, a DNS answer wrapping the excluded address (IPv4-mapped or NAT64) was approved by `check_resolved_addresses`, with default settings. It now applies excludes to the embedded IPv4 too.
+
+**Open, owner decision (strict `xfail`):** at plan time, `check_destination` does not match an IPv4 exclude against an IP literal that wraps it. This needs an IPv6 include covering the wrapper (for example `::/1`, accepted only with `OFFENSIVEX_ALLOW_PRIVATE_TARGETS=true`). Adapters that call `check_resolved_addresses` now refuse it at connect time.
+
+One security review of these fixes found all five hold, with nothing newly allowed and no legitimate target newly refused. It did not run the tests. In the paths it checked, the `xfail` gap cannot become a connection: they call `check_resolved_addresses`, so only the plan-time record says "allowed".
+
+**From that review (two low findings, older than these fixes): fixed (TESTED, not re-reviewed):**
+- `network_guard.py` now unwraps IPv4-compatible (`::a.b.c.d`) and IPv4-translated (`::ffff:0:a.b.c.d`) addresses, so the metadata, exclude and non-public rules apply to the embedded IPv4. `::` and `::1` are handled as before.
+- The `*.localhost` loopback exemption now unwraps IPv4-mapped addresses only, not NAT64 or 6to4 wrappers.
+
+**Schemathesis:** not installed. Its dependency packages were never measured. Waits for the owner.
+
+**T50 / P18 CI (CONFIGURED, never run in GitHub):** `.github/workflows/ci.yml` has read-only permissions, a Betterleaks secret-scan job and a zizmor job. The secret scan would fail today on 19 findings in test files (values not inspected; the owner decides). `npm audit --audit-level=high` would also fail on the 2 known critical issues. Neither count was re-measured by this task.
+
+**P19 (MCP):** PROPOSED design only, in [../interfaces/mcp.md](../interfaces/mcp.md). Nothing is built.
+
+**Full run after the last code change:** backend `pytest` 2457 passed, 1 skipped, 3 deselected, 1 xfailed; ruff, format and mypy (112 files) clean; development database unchanged. The dashboard was not rerun: it did not change.
+
+**Open:** T51, T52, T53, Schemathesis (T55), the P18 pipeline never run, P19 not built.
+
+## MVP completion pass (2026-11-30)
+
+Uncommitted. Scope: the MVP definition ([implementation-blueprint.md section 9](implementation-blueprint.md#9-mvp-definition)) and making the CLI and dashboard presentable. P17, P18 and P19 were not touched.
+
+| Change | Status |
+|---|---|
+| Cancel stops a running pipeline: the Tool Registry refuses calls for a cancelled assessment, no later stage starts, `cancelled` is not overwritten | TESTED |
+| A started stage is committed as `running`, so the dashboard no longer offers "Start run" on a run that is executing | TESTED, seen in the browser |
+| Runs abandoned by an API restart are marked `failed` at startup (API-started runs only) | TESTED; the sweep ended one real orphan in the development database |
+| Analyst override rebuilds the attack graph and risk scores | TESTED |
+| `offensivex scan`: create, run, wait, list findings, optional report; validation stays opt-in; a refused run cancels the assessment it created | TESTED |
+| CLI color (terminal only, `NO_COLOR` honoured) and removal of control characters from target-derived text | TESTED (the color itself not checked by a test) |
+| Dashboard: cancel while running; report Summary view; attack graph laid out left to right | IMPLEMENTED; summary view has a component test; all three seen in the browser against a real run, including a real cancel |
+| `scripts/demo.py --clean` (separate demo database) and the rehearsal driving `scan` | VERIFIED by running it |
+| README, QUICKSTART and user guide corrected where stale | done |
+
+**Verification (2026-11-30, Windows, PostgreSQL 16 and Docker 29.7.2):**
+- Backend `pytest`, full run on the final code: **2467 passed, 1 skipped, 3 deselected, 1 xfailed** (23 min 47 s). `ruff`, `ruff format --check` (backend and `scripts/`) and `mypy src` (112 files) clean.
+- An earlier full run the same day stalled for several minutes with no database activity and was stopped. It ran while containers and networks left by a previously interrupted run were still up; the next run, after they were removed, passed. The cause was not established.
+- One change came after the full run: the final cancel check is now taken under the row lock right before the status is written. After it, only the run-lifecycle, agent-safety, CLI workflow and CLI process tests were rerun (56 passed; ruff and mypy clean). None of this pass was independently reviewed.
+- Frontend: `typecheck`, 45 tests, production build.
+- `scripts/demo.py --clean --rehearse --local-llm` (local model `ofx-hivedesk`, validation on, through `offensivex scan`): all checks passed; 3 findings `confirmed`, risk 3.75 / 2.5 / 2.5 (`risk_model_v2`); scan 313 s.
+- A second scan cancelled from the dashboard mid-run: ended `cancelled`, no tool call after the cancel, no later stage scheduled; the CLI reported `cancelled` and exited 7.
+- Seen in the browser against real runs: overview, targets, assessments, findings, finding detail, attack graph, report summary, running and cancelled states. The "Keep it" label and the refresh after a cancel were changed afterwards and checked by type check, tests and build only.
+- Development database: backed up to `.superlite/backups/devdb-before-0011.sql`, then upgraded from `0007` to `0011` (`alembic check` clean).
+- Not run: real cloud LLM tests, the Anthropic provider, GitHub Actions.
+
+**Why these stay PARTIAL** (superseded: see "Partial-phase work" below)
+- Recon, Vulnerability, Investigation, Validation: the code runs end to end, but real-model evidence is still a handful of runs on trivial lab pages.
+- Orchestrator: no queue, retries, prioritization or concurrency.
+- Agent framework: the Anthropic provider has never run (no key).
+- Evidence: no raw-artifact store; `artifact_ref` is never filled.
+- Reporting: no PDF; remediation is fixed text.
+
+**Known open**
+- A second API process on the same database would mark the first one's live runs `failed` when it starts. The deployment is single-worker.
+- A model call already in flight when a run is cancelled is not interrupted.
+- The demo launcher uses the normal CLI session file, so running it replaces your CLI login.
+- `npm audit` findings, the CI pipeline never having been checked on GitHub, and the other items listed above are unchanged.
+
+## Partial-phase work (2026-11-30 to 2026-12-01)
+
+Uncommitted. Scope: the PARTIAL phases P5, P6, P8, P9, P10 and P14.
+
+| Change | Status |
+|---|---|
+| P9: Investigation must cite the finding's evidence, including its own re-check (ADR-036) | TESTED |
+| P10: non-destructiveness review of the six validation checks, pinned by tests | done (self-review) |
+| P10: retained artifacts behind `Evidence.artifact_ref` (ADR-037); screenshot and browser evidence moved to P22 (ADR-039) | TESTED |
+| P14: golden-file tests; recorded Reporting Agent run that never counts as an assessment stage; remediation stays fixed (ADR-038) | TESTED |
+| Report Markdown now escapes `~` and `=`: untrusted text with a newline could open a code block over the rest of the report | TESTED |
+| Repeatable lab and `scripts/evaluate_agents.py` | IMPLEMENTED |
+| Real-model evaluation, attempt 1 | pass mark NOT met ([agent-evaluation.md](agent-evaluation.md)) |
+
+**Verification (Windows, PostgreSQL 16, Docker):** backend `pytest` on the final backend code: **2487 passed, 1 skipped, 3 deselected, 1 xfailed** (24 min 24 s); `ruff` and `mypy src` clean. Dashboard: type check and 46 tests; production build before the last test was added. No independent review.
+
+**Phase status after this work**
+- **P5 PARTIAL:** needs an Anthropic key and one `pytest -m real_llm` run.
+- **P6, P8, P9, P10 PARTIAL:** the evaluation has to meet its mark. Attempt 1 was cut short by the database being stopped, and had one genuine failure: a made-up URL reached the Scope Guard, because the vulnerability request guard only checks ZAP URLs.
+- **P14 TESTED (MVP scope):** nothing left to build; one report against a running system would let it be VERIFIED.

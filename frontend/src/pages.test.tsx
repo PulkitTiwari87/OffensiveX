@@ -243,6 +243,22 @@ describe("authorizations", () => {
     expect((approve.init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-1");
   });
 
+  it("shows the approver which source root a source scope is bound to", async () => {
+    setupFetch({
+      ...routes("admin"),
+      "GET /targets/t1/authorizations": [
+        {
+          ...auth,
+          source_root: "/srv/synthetic-root",
+          scope_rules: [{ rule_type: "source_tree", pattern: "app", is_exclusion: false, ports: null }],
+        },
+      ],
+    });
+    mount("/targets/t1");
+    expect(await screen.findByText("/srv/synthetic-root")).toBeInTheDocument();
+    expect(screen.getByText("Source root on the server")).toBeInTheDocument();
+  });
+
   it("gives an analyst no approve button, only a waiting message", async () => {
     setupFetch(routes("analyst"));
     mount("/targets/t1");
@@ -273,9 +289,30 @@ describe("assessments", () => {
     "GET /findings?assessment_id=a1": [],
     "GET /assessments/a1/assets": [],
     "GET /assessments/a1/attack-paths": [],
+    "GET /assessments/a1/events": [],
     "GET /assessments/a1/reports": [],
   });
   const unstarted = assessment({ status: "running", finished_at: null, agent_runs: [queuedRun] });
+
+  it("lists agent and tool activity, including a refused tool call", async () => {
+    setupFetch({
+      ...base(assessment({})),
+      "GET /assessments/a1/events": [
+        { type: "agent.started", occurred_at: "2026-01-01T00:00:00Z", payload: { agent_type: "recon" } },
+        {
+          type: "tool.started",
+          occurred_at: "2026-01-01T00:00:01Z",
+          payload: { capability: "http_probe", scope_decision: "denied" },
+        },
+      ],
+    });
+    mount("/assessments/a1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: /Activity/ }));
+    const panel = within(screen.getByRole("tabpanel", { name: /Activity/ }));
+    expect(await panel.findByText("recon")).toBeInTheDocument();
+    expect(panel.getByText(/http_probe · scope denied/)).toBeInTheDocument();
+  });
 
   it("shows why a run failed and does not invent findings", async () => {
     setupFetch(base(assessment({})));
@@ -284,6 +321,13 @@ describe("assessments", () => {
     expect(screen.getByText(/1 agent run failed/)).toBeInTheDocument();
     expect(screen.getByText("No findings in this assessment.")).toBeInTheDocument();
     expect(screen.getByText(/does not mean the target is safe/)).toBeInTheDocument();
+  });
+
+  it("still offers Start run when only a report has recorded a run", async () => {
+    const reporting = { ...queuedRun, id: "r2", agent_type: "reporting", status: "succeeded", attempts: 1 };
+    setupFetch(base({ ...unstarted, agent_runs: [queuedRun, reporting] }));
+    mount("/assessments/a1");
+    expect(await screen.findByRole("button", { name: "Start run" })).toBeInTheDocument();
   });
 
   it("offers Start run for an unstarted assessment and posts it with CSRF", async () => {
@@ -415,5 +459,110 @@ describe("findings", () => {
     expect(screen.getByText("6.50")).toBeInTheDocument();
     expect(screen.getByText("exploitability")).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Analyst override" })).not.toBeInTheDocument(); // viewer
+  });
+});
+
+describe("version match findings (synthetic CVE data)", () => {
+  const caveat =
+    "Version match, unconfirmed: the version is the server's own claim. It can be false, and distributions often fix flaws without changing it.";
+  const cveFinding = (over: Record<string, unknown> = {}) =>
+    finding({
+      id: "f1",
+      title: "CVE-2099-0001 (nginx 1.18.0)",
+      source: "cve_version_match",
+      status: "suspected",
+      cve: "CVE-2099-0001",
+      cwe: "CWE-94",
+      cvss_score: 9.8,
+      cvss_vector: "CVSS:3.1/AV:N",
+      caveat,
+      ...over,
+    });
+  const detail = (over: Record<string, unknown> = {}) => ({
+    ...cveFinding(over),
+    description: "synthetic record <img src=x onerror=alert(1)>",
+    risk_breakdown: null,
+    evidence: [],
+  });
+  const label = "version match, unconfirmed";
+
+  it("labels only unconfirmed version matches in the list", async () => {
+    setupFetch({
+      "GET /auth/me": me("viewer"),
+      "GET /findings": [
+        cveFinding(),
+        cveFinding({ id: "f2", title: "CVE-2099-0002 (nginx 1.18.0)", status: "confirmed" }),
+        finding({ id: "f3", title: "Missing security header: HSTS" }),
+      ],
+    });
+    mount("/findings");
+    const unconfirmed = (await screen.findByText("CVE-2099-0001 (nginx 1.18.0)")).closest("tr")!;
+    expect(within(unconfirmed).getByText(label)).toBeInTheDocument();
+    expect(screen.getAllByText(label)).toHaveLength(1);
+  });
+
+  it("shows the label, caveat and CVE fields on the detail page as text", async () => {
+    setupFetch({
+      "GET /auth/me": me("viewer"),
+      "GET /findings/f1": detail({ cwe: "<img src=y onerror=alert(2)>" }),
+    });
+    const { container } = mount("/findings/f1");
+    expect(await screen.findByText(caveat)).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("CVE-2099-0001")).toBeInTheDocument();
+    expect(screen.getByText("<img src=y onerror=alert(2)>")).toBeInTheDocument();
+    expect(screen.getByText("9.8")).toBeInTheDocument();
+    expect(screen.getByText("CVSS:3.1/AV:N")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("drops the label once an analyst has confirmed the match", async () => {
+    setupFetch({ "GET /auth/me": me("viewer"), "GET /findings/f1": detail({ status: "confirmed" }) });
+    mount("/findings/f1");
+    expect(await screen.findByText("CVE-2099-0001")).toBeInTheDocument();
+    expect(screen.queryByText(/unconfirmed/i)).not.toBeInTheDocument();
+    // The caveat itself stays: confirming does not make the banner more reliable.
+    expect(screen.getByText(/^The version is the server's own claim\./)).toBeInTheDocument();
+  });
+
+  it("adds no CVE rows or caveat to a header finding", async () => {
+    setupFetch({
+      "GET /auth/me": me("viewer"),
+      "GET /findings/f1": { ...finding({ id: "f1" }), description: null, risk_breakdown: null, evidence: [] },
+    });
+    mount("/findings/f1");
+    expect(await screen.findByText("security_header_scan")).toBeInTheDocument();
+    expect(screen.queryByText("CVE")).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+});
+
+describe("report page", () => {
+  it("opens on a readable summary that never reads missing results as safe", async () => {
+    setupFetch({
+      "GET /auth/me": me("viewer"),
+      "GET /reports/r1": {
+        id: "r1",
+        assessment_id: "a1",
+        formats: ["json", "markdown"],
+        provenance: {},
+        content_markdown: "# Report",
+        generated_at: "2026-01-01T00:00:00Z",
+        content_json: {
+          scope: { target_name: "lab", entry_point: "http://localhost:8080/" },
+          findings: [
+            { id: "f1", title: "<img src=x onerror=alert(1)>", severity: "high", status: "confirmed", risk_score: 6.5 },
+          ],
+          coverage: { failed_stages: [{ agent: "investigation", error: "provider error" }] },
+        },
+      },
+    });
+    mount("/reports/r1");
+    // Target-derived text is shown literally, not as markup.
+    expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByText("Stage failed: investigation — provider error")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Markdown" }));
+    expect(screen.getByText("# Report")).toBeInTheDocument();
   });
 });

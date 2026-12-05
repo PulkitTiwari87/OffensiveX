@@ -1,6 +1,6 @@
 # Attack Graph Agent
 
-Status: PLANNED
+Status: IMPLEMENTED (deterministic engine, no model); see [../roadmap/current-status.md](../roadmap/current-status.md)
 Related: [../data/attack-graph.md](../data/attack-graph.md) · [../security/attack-path-analysis.md](../security/attack-path-analysis.md)
 
 ## Purpose
@@ -22,6 +22,8 @@ None. This agent (really, this stage — see note below) makes no tool calls aga
 ## Decision logic
 
 Graph construction is a **deterministic, rule-based** process, not a free-form LLM judgment call: a curated, versioned rule set maps finding classes to the access they grant, and relationships (e.g. "this service connects to this database") come from recon/cloud observations directly. This is labeled an "agent" in this document set for consistency with the pipeline's naming, but it is implemented as an ordinary deterministic engine so that *the same inputs always produce the same graph* — reproducibility matters more here than adaptive judgment, for the same reason the risk score must be reproducible (see [../security/risk-analysis.md](../security/risk-analysis.md)).
+
+The built rule set (`rules_version` `v2`) is listed in [../data/attack-graph.md](../data/attack-graph.md#rules-built-today-rules_version-v2).
 
 ## Data produced
 

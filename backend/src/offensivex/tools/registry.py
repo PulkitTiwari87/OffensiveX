@@ -36,12 +36,25 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from offensivex.core.errors import OffensiveXError
+from offensivex.core.logging import get_logger
+from offensivex.core.urls import redact_request
 from offensivex.db import models
+from offensivex.tools.artifact_store import ArtifactStore
 from offensivex.tools.network_guard import NetworkContext, NetworkPolicyError
-from offensivex.tools.scope_guard import ScopeRuleLike, check_destinations
+from offensivex.tools.scope_guard import (
+    IMAGE_PREFIX,
+    SOURCE_PREFIX,
+    ScopeRuleLike,
+    check_destinations,
+    is_unenforceable_exclusion,
+)
+from offensivex.tools.source_snapshot import source_root_refusal
+
+log = get_logger(__name__)
 
 
 class Intrusiveness(enum.StrEnum):
@@ -132,13 +145,15 @@ class ExecutionPlan:
 
     `network` is filled in by `ToolRegistry.execute()` after the Scope Guard
     passes; adapters never build it. An adapter that connects refuses to run
-    without it."""
+    without it. So is `approved_root`, the source root the authorization is bound
+    to: a source adapter copies from no other."""
 
     capability: str
     destinations: list[str]
     request: dict[str, Any] = field(default_factory=dict)
     ports: list[int | None] | None = None
     network: NetworkContext | None = None
+    approved_root: str | None = None
 
     def __post_init__(self) -> None:
         if self.ports is not None and len(self.ports) != len(self.destinations):
@@ -161,6 +176,8 @@ class ParsedResult:
     capability: str
     data: dict[str, Any]
     tool_execution_id: Any | None = None
+    # Set by the registry too: where the retained artifact was stored, if it was.
+    artifact_ref: str | None = None
 
 
 @runtime_checkable
@@ -177,13 +194,92 @@ class ToolAdapter(Protocol):
     def parse(self, raw_artifact: bytes) -> ParsedResult: ...
 
 
+def _live_authorization(
+    session: Session, authorization_id: object
+) -> tuple[list[models.ScopeRule], str | None, str | None]:
+    """The authorization's scope rules as stored now, why nothing may run under
+    it (None = it may), and the source root it is bound to. Default-deny. Read
+    from the database on every call, never from `assessment.authorization`: the
+    session's identity map would hide a revocation committed by another session
+    mid-run."""
+    row = session.execute(
+        select(
+            models.Authorization.status,
+            models.Authorization.valid_from,
+            models.Authorization.valid_until,
+            models.Authorization.source_root,
+        ).where(models.Authorization.id == authorization_id)
+    ).one_or_none()
+    rules = list(
+        session.scalars(
+            select(models.ScopeRule)
+            .where(models.ScopeRule.authorization_id == authorization_id)
+            .execution_options(populate_existing=True)
+        )
+    )
+    now = datetime.now(UTC)
+    if row is None:
+        return rules, "Authorization does not exist.", None
+    status, valid_from, valid_until, source_root = row
+    refusal: str | None = None
+    if status is not models.AuthorizationStatus.APPROVED:
+        refusal = f"Authorization is {status.value if status else 'unset'}, not approved."
+    elif valid_from is None or valid_until is None:
+        refusal = "Authorization has no complete validity window."
+    elif now < valid_from:
+        refusal = "Authorization is not valid yet."
+    elif now >= valid_until:
+        refusal = "Authorization has expired."
+    elif not any(not rule.is_exclusion for rule in rules):
+        refusal = "Authorization scope is empty (no include rule)."
+    elif broken := next((rule for rule in rules if is_unenforceable_exclusion(rule)), None):
+        refusal = (
+            f"Exclude rule {broken.rule_type!r} {broken.pattern!r} cannot be enforced; "
+            "submit a new authorization."
+        )
+    return rules, refusal, source_root
+
+
 class ToolRegistry:
-    def __init__(self, *, allow_private_targets: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        allow_private_targets: bool = False,
+        source_root: str | None = None,
+        allow_image_scans: bool = False,
+        artifacts: ArtifactStore | None = None,
+    ) -> None:
         """`allow_private_targets` mirrors `OFFENSIVEX_ALLOW_PRIVATE_TARGETS`
         (Guardrail.md section 2.7). Default-deny: a registry built without it
-        refuses to connect to loopback/private/link-local destinations."""
+        refuses to connect to loopback/private/link-local destinations.
+        `source_root` and `allow_image_scans` mirror `OFFENSIVEX_SOURCE_ROOT` and
+        `OFFENSIVEX_ALLOW_IMAGE_SCANS` (ADR-033), also off unless given."""
         self._adapters: dict[str, ToolAdapter] = {}
         self._allow_private_targets = allow_private_targets
+        self._source_root = source_root
+        self._allow_image_scans = allow_image_scans
+        self._artifacts = artifacts
+
+    def _retain(self, adapter: ToolAdapter, raw_artifact: bytes) -> str | None:
+        """Store what the adapter says may be kept; nothing for one that says nothing."""
+        retained = getattr(adapter, "retained", None)
+        if self._artifacts is None or retained is None:
+            return None
+        try:
+            return self._artifacts.put(retained(raw_artifact))
+        except Exception as exc:  # noqa: BLE001 - keeping a copy never fails the call
+            log.warning("artifact.not_stored", reason=type(exc).__name__)
+            return None
+
+    def _switched_off(self, destinations: list[str], approved_root: str | None) -> str | None:
+        """Why an operator switch forbids these destinations, or the source root
+        is not the one approved. Checked on every call."""
+        if any(d.startswith(SOURCE_PREFIX) for d in destinations):
+            if reason := source_root_refusal(self._source_root, approved_root):
+                return reason
+        if any(d.startswith(IMAGE_PREFIX) for d in destinations) and not self._allow_image_scans:
+            return "Image scanning is off: OFFENSIVEX_ALLOW_IMAGE_SCANS is not true."
+        return None
 
     def register(self, adapter: ToolAdapter) -> None:
         self._adapters[adapter.meta.capability] = adapter
@@ -204,7 +300,8 @@ class ToolRegistry:
         agent_run_id: object | None = None,
     ) -> ParsedResult:
         """The full path: intrusiveness ceiling -> validation gate ->
-        Scope Guard -> run -> parse, with a `ToolExecution` row recording
+        authorization gate (approved, in its validity window, non-empty scope)
+        -> Scope Guard -> run -> parse, with a `ToolExecution` row recording
         every step, exactly as docs/architecture/execution-model.md's
         sequence diagram describes (minus the Sandbox box — Phase 4).
         """
@@ -224,9 +321,24 @@ class ToolRegistry:
             )
 
         plan = adapter.plan(request)
-        scope_rules: list[ScopeRuleLike] = list(assessment.authorization.scope_rules)
+        stored_rules, refusal, approved_root = _live_authorization(
+            session, assessment.authorization_id
+        )
+        scope_rules: list[ScopeRuleLike] = list(stored_rules)
         checks = check_destinations(plan.destinations, scope_rules, plan.ports)
-        denied = [c for c in checks if not c.allowed]
+        # Read from the database, not the object: a cancellation is committed by
+        # another session while the pipeline is running.
+        state = session.scalar(
+            select(models.Assessment.status).where(models.Assessment.id == assessment.id)
+        )
+        if state is models.AssessmentStatus.CANCELLED:
+            refusal = "Assessment was cancelled."
+        refusal = (
+            refusal
+            or self._switched_off(plan.destinations, approved_root)
+            or next((c.reason for c in checks if not c.allowed), None)
+        )
+        denied = refusal is not None
 
         tool_execution = models.ToolExecution(
             agent_run_id=agent_run_id,
@@ -241,14 +353,15 @@ class ToolRegistry:
             argv={
                 "destinations": plan.destinations,
                 "ports": plan.ports,
-                "request": plan.request,
+                # Stored redacted; the plan that runs is untouched.
+                "request": redact_request(plan.request),
             },
         )
         session.add(tool_execution)
         session.flush()
 
-        if denied:
-            raise ScopeViolationError(denied[0].reason)
+        if refusal is not None:
+            raise ScopeViolationError(refusal)
 
         tool_execution.status = models.ToolExecutionStatus.RUNNING
         tool_execution.started_at = datetime.now(UTC)
@@ -256,6 +369,7 @@ class ToolRegistry:
 
         plan = replace(
             plan,
+            approved_root=approved_root,
             network=NetworkContext(
                 rules=tuple(scope_rules), allow_private_targets=self._allow_private_targets
             ),
@@ -283,4 +397,8 @@ class ToolRegistry:
         session.flush()
 
         parsed = adapter.parse(raw_artifact)
-        return replace(parsed, tool_execution_id=tool_execution.id)
+        return replace(
+            parsed,
+            tool_execution_id=tool_execution.id,
+            artifact_ref=self._retain(adapter, raw_artifact),
+        )

@@ -339,8 +339,8 @@ def test_analyst_override_confirms_a_finding_via_patch(session: Session) -> None
 
 
 def test_analyst_cannot_confirm_a_finding_that_has_no_evidence(session: Session) -> None:
-    """Guardrail: no CONFIRMED without evidence. A failed Investigation run is the
-    real way a finding ends up INVESTIGATING with none."""
+    """Guardrail: no CONFIRMED without evidence. A failed Investigation run no
+    longer leaves such a finding INVESTIGATING, so that state is set directly."""
     assessment, finding = _make_investigating_finding(
         session, "http://localhost:1/", validation_enabled=False
     )
@@ -355,8 +355,9 @@ def test_analyst_cannot_confirm_a_finding_that_has_no_evidence(session: Session)
             agent_run=_agent_run(session, assessment),
             finding=finding,
         )
-    assert finding.status is models.FindingStatus.INVESTIGATING
+    assert finding.status is models.FindingStatus.SUSPECTED
     assert session.query(models.Evidence).filter_by(finding_id=finding.id).count() == 0
+    finding.status = models.FindingStatus.INVESTIGATING
     session.commit()
 
     api_settings = Settings(

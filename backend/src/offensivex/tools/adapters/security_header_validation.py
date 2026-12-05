@@ -62,6 +62,9 @@ class SecurityHeaderValidationCheck:
         scan_plan = replace(self._scanner.plan({"url": plan.request["url"]}), network=plan.network)
         return self._scanner.run(scan_plan)
 
+    def retained(self, raw_artifact: bytes) -> bytes:
+        return self._scanner.retained(raw_artifact)
+
     def parse(self, raw_artifact: bytes) -> ParsedResult:
         scan_result = self._scanner.parse(raw_artifact)
         return ParsedResult(capability=self.meta.capability, data=scan_result.data)

@@ -104,7 +104,7 @@ class AssessmentStatus(enum.StrEnum):
 
 class AssetType(enum.StrEnum):
     """docs/data/data-model.md: "host, port, service, application,
-    endpoint, or cloud resource"."""
+    endpoint, or cloud resource", plus code artifacts (ADR-033)."""
 
     HOST = "host"
     PORT = "port"
@@ -112,6 +112,8 @@ class AssetType(enum.StrEnum):
     APPLICATION = "application"
     ENDPOINT = "endpoint"
     CLOUD_RESOURCE = "cloud_resource"
+    # A source tree, a file in it, or a local image (ADR-033).
+    CODE_ARTIFACT = "code_artifact"
 
 
 class AssetScopeState(enum.StrEnum):
@@ -332,6 +334,9 @@ class Authorization(Base):
     # have no human actor.
     submitted_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # `source_tree` targets only (ADR-033): the resolved OFFENSIVEX_SOURCE_ROOT
+    # at submission. Approval is for that folder; None permits nothing.
+    source_root: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -364,6 +369,8 @@ class ScopeRule(Base):
     # legacy / host-only form: an include rule then covers ports 80 and 443 only,
     # an exclude rule covers every port (ADR-024).
     ports: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # `aws_account` rules only (ADR-028): "eu-west-1,us-east-1".
+    regions: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[datetime] = _created_at()
 
     authorization: Mapped[Authorization] = relationship(back_populates="scope_rules")
@@ -403,6 +410,12 @@ class Assessment(Base):
     assets: Mapped[list[Asset]] = relationship(back_populates="assessment")
     findings: Mapped[list[Finding]] = relationship(back_populates="assessment")
     agent_runs: Mapped[list[AgentRun]] = relationship(back_populates="assessment")
+
+    @property
+    def stage_runs(self) -> list[AgentRun]:
+        """The runs that assess the target. Writing a report records a run too,
+        but that never starts, fails or finishes an assessment."""
+        return [run for run in self.agent_runs if run.agent_type is not AgentType.REPORTING]
 
 
 class Asset(Base):
@@ -792,3 +805,113 @@ class AuditLogEntry(Base):
     target_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+# --- CVE reference data (ADR-029) ---------------------------------------------
+# Imported by the operator (offensivex.vuln_match.importer). There is at most one
+# snapshot; replacing it deletes the old one and its rows by cascade.
+
+
+class CveSnapshot(Base):
+    __tablename__ = "cve_snapshots"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # SHA-256 over the sorted per-file hashes: one value to cite in a finding.
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_files: Mapped[list] = mapped_column(JSONB, nullable=False)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    range_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    product_counts: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+
+class CveRecord(Base):
+    """One CVE, copied from the feed. `description` is untrusted external text."""
+
+    __tablename__ = "cve_records"
+
+    cve_id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cve_snapshots.id", ondelete="CASCADE"), nullable=False
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    cwe: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # CVSS v3.x only; both set or both NULL.
+    cvss_vector: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class CveProductRange(Base):
+    """Affected versions of one product. A non-NULL `unchecked_reason` means the
+    range must be counted as not checked, whatever its bounds say."""
+
+    __tablename__ = "cve_product_ranges"
+    __table_args__ = (
+        Index("ix_cve_product_ranges_product", "product"),
+        Index("ix_cve_product_ranges_cve_id", "cve_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    cve_id: Mapped[str] = mapped_column(
+        String(50), ForeignKey("cve_records.cve_id", ondelete="CASCADE"), nullable=False
+    )
+    product: Mapped[str] = mapped_column(String(50), nullable=False)
+    exact: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    start_including: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    start_excluding: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    end_including: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    end_excluding: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    unchecked_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    record: Mapped[CveRecord] = relationship()
+
+
+# --- Exploit data (ADR-030) ---------------------------------------------------
+# Imported by the operator (offensivex.vuln_match.exploit_importer). At most one
+# snapshot per source; replacing it deletes its entries by cascade.
+
+
+class ExploitSnapshot(Base):
+    __tablename__ = "exploit_snapshots"
+    __table_args__ = (UniqueConstraint("source", name="uq_exploit_snapshots_source"),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # "kev" | "epss"
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    # EPSS only, copied from the file's first line.
+    score_date: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class KevEntry(Base):
+    """A CVE listed in the imported CISA KEV catalogue."""
+
+    __tablename__ = "kev_entries"
+
+    cve_id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("exploit_snapshots.id", ondelete="CASCADE"), nullable=False
+    )
+
+
+class EpssScore(Base):
+    """FIRST EPSS estimate for one CVE."""
+
+    __tablename__ = "epss_scores"
+    __table_args__ = (
+        CheckConstraint("probability >= 0 AND probability <= 1", name="ck_epss_scores_probability"),
+    )
+
+    cve_id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("exploit_snapshots.id", ondelete="CASCADE"), nullable=False
+    )
+    probability: Mapped[float] = mapped_column(Float, nullable=False)
+    percentile: Mapped[float] = mapped_column(Float, nullable=False)

@@ -19,9 +19,9 @@ The backend serves `frontend/dist` at `/dashboard` (override with `OFFENSIVEX_DA
 |---|---|---|
 | Overview | assessment/finding counts, recent assessments, LLM/config notice | `GET /overview`, `/system/status` |
 | Targets / target detail | targets with entry points; authorizations with every scope rule (host, port, include/exclude; approve/reject for admins); submit scope; create assessment | `/targets`, `/targets/{id}/authorizations` |
-| Assessments / detail | status, agent runs with failure reasons, start/cancel, live refresh while running, findings, assets, attack paths, reports | `/assessments*` |
+| Assessments / detail | status, agent runs with failure reasons, start, cancel (also while running), live refresh while running, findings, assets, attack paths, activity (agent, tool and asset events), reports | `/assessments*` |
 | Findings / detail | filter by status/severity/assessment, sortable; evidence (as inert text), risk score and breakdown, analyst override | `/findings*` |
-| Report | Markdown / JSON as text, download | `/reports/{id}` |
+| Report | Summary view (counts, findings by importance, remediation, coverage gaps; built from the stored JSON, text only), Markdown / JSON as text, download | `/reports/{id}` |
 | Audit | audit log with client-side search over the loaded entries and the server `action` filter (admin only; others get the server's 403 message) | `/audit-log` |
 | System | environment, LLM provider/model (never keys or URLs), private-target and self-approval switches with warnings, session lifetime | `GET /system/status` |
 
@@ -46,4 +46,4 @@ Every view is persisted state: empty states say so (e.g. "No attack paths were d
 
 Redesign verification (honest scope): after the redesign, `npm run typecheck`, `npm test` (29 tests, incl. confirm dialogs, search, tabs, system page, shell navigation) and `npm run build` pass, and the production build was inspected in the browser pane at desktop and phone widths against a **local mock API with synthetic data** (layout, drawer, stacked tables, dialog, no horizontal overflow). It has **not** yet been re-driven against the real backend after the redesign. No ESLint is configured in this project. The Targets list has no per-target scope/authorization status because `GET /targets` does not return one (would need a backend field), and there is no global Reports list because reports are only listed per assessment. The Stitch MCP produced one screen (Overview) and a design system; later screens timed out, so the remaining layouts follow that shell.
 
-No charts or graph canvas (attack paths are a table of hops and evidence level, not a drawn graph); no user-management page; no SSE (polling every 3 s); no browser E2E suite (component tests with a stubbed `fetch`, plus the manual browser run above); accessibility checked by role/label queries in tests only, not with an audit tool.
+The assessment detail draws attack paths as a graph from their real `hops` (cytoscape 3.35.0; line style and edge text mark unconfirmed levels): covered by component tests, **not yet viewed in a browser**. CVE matches show their CVE fields and caveat on the finding. No charts; no user-management page; no SSE (polling every 3 s); no browser E2E suite (component tests with a stubbed `fetch`, plus the manual browser run above); accessibility checked by role/label queries in tests only, not with an audit tool.

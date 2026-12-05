@@ -24,10 +24,26 @@ from offensivex.db import models
 from offensivex.db.transitions import assert_valid_transition
 from offensivex.services.scope import (
     ScopeRuleInput,
+    ScopeValidationError,
     is_private_or_loopback_host,
+    normalize_regions,
     validate_scope_rules,
 )
-from offensivex.tools.scope_guard import ScopeRuleLike, check_destination
+from offensivex.tools.scope_guard import (
+    IMAGE_RULE_TYPE,
+    SOURCE_RULE_TYPE,
+    ScopeRuleLike,
+    check_destination,
+    source_path_covers,
+)
+from offensivex.tools.source_snapshot import resolve_source_root, source_root_refusal
+
+# The target type (and scope rule type) for a cloud account (ADR-028).
+CLOUD_TARGET_TYPE = "aws_account"
+# Files and local images (ADR-033); their target types are named like their rules.
+LOCAL_TARGET_TYPES = (SOURCE_RULE_TYPE, IMAGE_RULE_TYPE)
+# Target types that are not network hosts: no entry point, only their own rules.
+_OWN_RULE_TYPES = (CLOUD_TARGET_TYPE, *LOCAL_TARGET_TYPES)
 
 
 class SelfApprovalNotAllowedError(PermissionDeniedError):
@@ -90,6 +106,8 @@ def create_target(
     entry_point: str | None = None,
     allow_private_targets: bool = False,
 ) -> models.Target:
+    if type_ in _OWN_RULE_TYPES and entry_point is not None:
+        raise InvalidEntryPointError(f"A target of type {type_} has no entry point.")
     target = models.Target(
         name=name,
         type=type_,
@@ -132,6 +150,47 @@ def list_authorizations(session: Session, target_id: object) -> list[models.Auth
     )
 
 
+def _assert_rules_fit_target(target: models.Target, rules: list[ScopeRuleInput]) -> None:
+    """An AWS, source tree or image target takes only rules of its own type and
+    names one thing; every other target takes none of those (ADR-028, ADR-033)."""
+    own = target.type if target.type in _OWN_RULE_TYPES else None
+    for rule in rules:
+        special = rule.rule_type if rule.rule_type in _OWN_RULE_TYPES else None
+        if special != own:
+            kind = own or special
+            raise ScopeValidationError(
+                f"An {kind} target takes only {kind} rules, and other targets take none."
+            )
+    includes = [r for r in rules if not r.is_exclusion]
+    if own == CLOUD_TARGET_TYPE and len({r.pattern for r in includes}) != 1:
+        raise ScopeValidationError("An authorization covers exactly one AWS account.")
+    if own in LOCAL_TARGET_TYPES:
+        if len(includes) != 1:
+            raise ScopeValidationError(f"An {own} authorization has exactly one include rule.")
+        root = includes[0].pattern.casefold()
+        for rule in rules:
+            path = rule.pattern.casefold()
+            if rule.is_exclusion and (path == root or not source_path_covers(root, path)):
+                raise ScopeValidationError(
+                    f"Excluded path {rule.pattern!r} is not inside {includes[0].pattern!r}."
+                )
+
+
+def _assert_switched_on(
+    target: models.Target, *, source_root: str | None, allow_image_scans: bool
+) -> None:
+    """The operator switches (ADR-033). The Tool Registry checks them again."""
+    if target.type == SOURCE_RULE_TYPE and resolve_source_root(source_root) is None:
+        raise ScopeValidationError(
+            "Source scanning is off: set OFFENSIVEX_SOURCE_ROOT to an existing absolute folder "
+            "that is not a filesystem root."
+        )
+    if target.type == IMAGE_RULE_TYPE and not allow_image_scans:
+        raise ScopeValidationError(
+            "Image scanning is off: set OFFENSIVEX_ALLOW_IMAGE_SCANS=true to permit it."
+        )
+
+
 def submit_authorization(
     session: Session,
     *,
@@ -142,14 +201,19 @@ def submit_authorization(
     valid_until: datetime,
     allow_private_targets: bool,
     submitted_by: Principal | None = None,
+    source_root: str | None = None,
+    allow_image_scans: bool = False,
 ) -> models.Authorization:
     """Create a new, `pending` Authorization version for a target.
 
     Validates scope rules (services.scope) before anything is written —
     an invalid submission creates no rows at all, not a half-written one.
+    A source tree authorization records the resolved root it is for (ADR-033).
     """
     target = get_target(session, target_id)
+    _assert_switched_on(target, source_root=source_root, allow_image_scans=allow_image_scans)
     validate_scope_rules(scope_rules, allow_private_targets=allow_private_targets)
+    _assert_rules_fit_target(target, scope_rules)
     if target.entry_point:
         # Fail early: an authorization whose scope doesn't even cover the
         # target's own entry point can never produce a usable assessment.
@@ -171,6 +235,10 @@ def submit_authorization(
         valid_until=valid_until,
         status=models.AuthorizationStatus.PENDING,
         submitted_by_id=submitted_by.user_id if submitted_by else None,
+        # `_assert_switched_on` proved that it resolves.
+        source_root=(
+            str(resolve_source_root(source_root)) if target.type == SOURCE_RULE_TYPE else None
+        ),
     )
     session.add(authorization)
     session.flush()
@@ -183,6 +251,7 @@ def submit_authorization(
                 pattern=rule.pattern,
                 is_exclusion=rule.is_exclusion,
                 ports=normalize_port_spec(rule.ports) if rule.ports is not None else None,
+                regions=normalize_regions(rule.regions) if rule.regions is not None else None,
             )
         )
     session.flush()
@@ -210,6 +279,7 @@ def approve_authorization(
     version: int,
     approver: Principal | None = None,
     allow_self_approval: bool = False,
+    source_root: str | None = None,
 ) -> models.Authorization:
     """Approve a pending Authorization.
 
@@ -220,6 +290,9 @@ def approve_authorization(
     `allow_self_approval` (a deployment-level switch for single-user labs).
     `approver=None` is for internal/test callers with no human actor; no
     HTTP path can reach it.
+
+    A source tree authorization is approved only while `source_root` (the
+    configured one) is still the folder it was submitted for (ADR-033).
     """
     authorization = _get_authorization(session, target_id, version)
     if (
@@ -231,6 +304,9 @@ def approve_authorization(
             "You submitted this authorization and may not approve it yourself."
         )
     assert_valid_transition(authorization.status, models.AuthorizationStatus.APPROVED)
+    if authorization.target.type == SOURCE_RULE_TYPE:
+        if reason := source_root_refusal(source_root, authorization.source_root):
+            raise ScopeValidationError(reason)
     authorization.status = models.AuthorizationStatus.APPROVED
     authorization.decided_by_id = approver.user_id if approver else None
     session.flush()

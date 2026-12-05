@@ -9,9 +9,8 @@ are the `Assessment`/`AgentRun`/`ToolExecution`/`Asset`/`Observation` rows
 that already exist (Phase 1). This module assembles them, for one
 assessment, into the chronological feed the event table describes.
 
-API surface is "event query (internal)" per implementation-blueprint.md
-section 11's P7 row — no public REST route is added here; the real
-Agent Activity dashboard view (Phase 15) is what eventually calls this.
+P7 itself needed only this internal query; the Agent Activity dashboard view
+(Phase 15) reads it through `api/events.py`.
 """
 
 from __future__ import annotations
@@ -69,7 +68,11 @@ def list_assessment_events(session: Session, *, assessment_id: UUID) -> list[Ass
         )
         if run.started_at is not None:
             events.append(
-                AssessmentEvent("agent.started", run.started_at, {"agent_run_id": str(run.id)})
+                AssessmentEvent(
+                    "agent.started",
+                    run.started_at,
+                    {"agent_run_id": str(run.id), "agent_type": run.agent_type.value},
+                )
             )
         if run.finished_at is not None:
             event_type = (
@@ -81,7 +84,11 @@ def list_assessment_events(session: Session, *, assessment_id: UUID) -> list[Ass
                 AssessmentEvent(
                     event_type,
                     run.finished_at,
-                    {"agent_run_id": str(run.id), "status": run.status.value},
+                    {
+                        "agent_run_id": str(run.id),
+                        "agent_type": run.agent_type.value,
+                        "status": run.status.value,
+                    },
                 )
             )
 
@@ -110,6 +117,7 @@ def list_assessment_events(session: Session, *, assessment_id: UUID) -> list[Ass
                     execution.finished_at,
                     {
                         "tool_execution_id": str(execution.id),
+                        "capability": execution.capability,
                         "exit_status": execution.exit_status,
                         "artifact_hash": execution.artifact_hash,
                     },

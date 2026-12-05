@@ -1,13 +1,16 @@
+# ruff: noqa: S603, S607 - local launcher: fixed argv lists, no shell, no untrusted input
 """One-command demo launcher for OffensiveX (local lab only).
 
-Run with the backend venv:  backend\\.venv\\Scripts\\python.exe scripts\\demo.py [--check] [--rehearse]
+Run with the backend venv (add --check or --rehearse):
+  backend\\.venv\\Scripts\\python.exe scripts\\demo.py
 
   --check      preflight only (database, dashboard build, LLM config + live ping), then exit
+  --clean      use a separate `<database>_demo` database (your data is left alone)
   (default)    preflight, start a local lab page + the backend, create demo accounts, keep running
   --rehearse   as default, then drive the whole operator flow through the CLI and verify the result
 
-Everything runs against 127.0.0.1 targets the script itself serves. Demo passwords are random per run and
-written to .demo/credentials.txt (git-ignored); nothing is hardcoded.
+Everything runs against 127.0.0.1 targets the script itself serves. Demo passwords are random
+per run and written to .demo/credentials.txt (git-ignored); nothing is hardcoded.
 """
 
 from __future__ import annotations
@@ -32,9 +35,8 @@ CLI = str(EXE_DIR / ("offensivex.exe" if os.name == "nt" else "offensivex"))
 ALEMBIC = str(EXE_DIR / ("alembic.exe" if os.name == "nt" else "alembic"))
 FAILS: list[str] = []
 SKIP_LLM_PING = False
-LLM_OVERRIDE: dict[
-    str, str
-] = {}  # --local-llm: process-level override of backend/.env, never written to disk
+# --local-llm: process-level override of backend/.env, never written to disk.
+LLM_OVERRIDE: dict[str, str] = {}
 
 
 def say(msg: str) -> None:
@@ -82,6 +84,30 @@ def http_ok(url: str, timeout: float = 3) -> bool:
         return False
 
 
+def use_demo_database() -> None:
+    """--clean: run the demo in its own `<database>_demo`, so the dashboard shows only
+    demo runs. It is created if missing and never dropped; the usual database is not
+    touched. Every child process inherits the override."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+
+    from offensivex.core.config import Settings
+
+    key = "OFFENSIVEX_DATABASE_URL"
+    base = os.environ.get(key) or read_env().get(key)
+    url = make_url(base or str(Settings.model_fields["database_url"].default))
+    name = f"{url.database}_demo"
+    engine = create_engine(url, isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        found = conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name})
+        if not found:
+            quoted = engine.dialect.identifier_preparer.quote(name)
+            conn.execute(text(f"CREATE DATABASE {quoted}"))
+    engine.dispose()
+    os.environ[key] = url.set(database=name).render_as_string(hide_password=False)
+    say(f"Using the demo database {name!r}")
+
+
 def preflight() -> dict[str, str]:
     say("Preflight")
     env = read_env()
@@ -114,7 +140,7 @@ def preflight() -> dict[str, str]:
         if env.get("OFFENSIVEX_LLM_REASONING_EFFORT"):
             ping["reasoning_effort"] = env["OFFENSIVEX_LLM_REASONING_EFFORT"]
         body = json.dumps(ping).encode()
-        req = urllib.request.Request(
+        req = urllib.request.Request(  # noqa: S310 - configured LLM endpoint
             env["OFFENSIVEX_LLM_BASE_URL"].rstrip("/") + "/chat/completions",
             data=body,
             headers={
@@ -123,11 +149,11 @@ def preflight() -> dict[str, str]:
             },
         )
         detail = ""
-        for attempt in range(
-            3
-        ):  # providers return transient 5xx under load; a 404 means a wrong model name
+        # Providers return transient 5xx under load; a 404 means a wrong model name.
+        for attempt in range(3):
             try:
-                with urllib.request.urlopen(req, timeout=300 if LLM_OVERRIDE else 30) as r:  # noqa: S310 - local model may cold-load
+                wait = 300 if LLM_OVERRIDE else 30  # a local model may cold-load
+                with urllib.request.urlopen(req, timeout=wait) as r:  # noqa: S310
                     detail = "" if r.status == 200 else f"HTTP {r.status}"
                 break
             except urllib.error.HTTPError as e:
@@ -142,7 +168,11 @@ def preflight() -> dict[str, str]:
 
 
 def cli(
-    api: str, *args: str, stdin: str | None = None, ok_codes: tuple[int, ...] = (0,)
+    api: str,
+    *args: str,
+    stdin: str | None = None,
+    ok_codes: tuple[int, ...] = (0,),
+    timeout: float = 1000,
 ) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(
         [CLI, "--api-url", api, *args],
@@ -150,7 +180,7 @@ def cli(
         capture_output=True,
         text=True,
         cwd=BACKEND,
-        timeout=1000,
+        timeout=timeout,
     )
     if proc.returncode not in ok_codes:
         raise SystemExit(
@@ -183,9 +213,8 @@ def start(
     cmd: list[str], cwd: Path, env: dict[str, str] | None, log: str
 ) -> subprocess.Popen[bytes]:
     DEMO.mkdir(exist_ok=True)
-    return subprocess.Popen(
-        cmd, cwd=cwd, env=env, stdout=open(DEMO / log, "wb"), stderr=subprocess.STDOUT
-    )  # noqa: SIM115
+    out = open(DEMO / log, "wb")  # noqa: SIM115 - the child owns it until exit
+    return subprocess.Popen(cmd, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT)
 
 
 def rehearse(api: str, lab_url: str, lab_port: int, creds: dict[str, str]) -> None:
@@ -241,26 +270,31 @@ def rehearse(api: str, lab_url: str, lab_port: int, creds: dict[str, str]) -> No
         "--password-stdin",
         stdin=creds["demo-analyst"] + "\n",
     )
-    created = cli(api, "--json", "assessment", "create", name, "--validate")
-    data = json.loads(created.stdout)
-    aid = str(data.get("id") or data.get("assessment_id"))
+    out = DEMO / "rehearsal-report.md"
     started = time.time()
-    run = cli(api, "assessment", "run", aid, "--wait", "--timeout", "2400", ok_codes=(0, 7))
-    say(f"  run took {int(time.time() - started)}s")
+    run = cli(
+        api,
+        "--json",
+        "scan",
+        name,
+        "--validate",
+        "--report",
+        str(out),
+        "--timeout",
+        "2400",
+        ok_codes=(0, 7),
+        timeout=2500,
+    )
+    say(f"  scan took {int(time.time() - started)}s")
     check(
         "assessment completed cleanly",
         run.returncode == 0,
         "exit 7 = completed with errors" if run.returncode else "",
     )
-    findings = json.loads(cli(api, "--json", "finding", "list", "--assessment", aid).stdout)
-    rows = (
-        findings
-        if isinstance(findings, list)
-        else findings.get("items", findings.get("findings", []))
-    )
+    rows = json.loads(run.stdout)["findings"]
     check("findings produced", len(rows) >= 1, f"{len(rows)} findings")
-    out = DEMO / "rehearsal-report.md"
-    cli(api, "report", "generate", aid, "--format", "both", "-o", str(out))
+    for row in rows:
+        say(f"    {row['severity']:<8} {row['status']:<13} {row['risk_score']}  {row['title']}")
     check("report written", out.exists(), str(out))
 
 
@@ -278,9 +312,16 @@ def main() -> int:
         nargs="?",
         const="ofx-hivedesk",
         metavar="MODEL",
-        help="use a local Ollama model (OpenAI-compatible endpoint) instead of the provider in backend/.env",
+        help="use a local Ollama model instead of the provider in backend/.env",
+    )
+    ap.add_argument(
+        "--clean",
+        action="store_true",
+        help="use a separate demo database, so only demo runs are listed",
     )
     args = ap.parse_args()
+    if args.clean:
+        use_demo_database()
     global SKIP_LLM_PING
     SKIP_LLM_PING = args.skip_llm_check
     if args.local_llm:
@@ -304,7 +345,7 @@ def main() -> int:
                 "OFFENSIVEX_LLM_BASE_URL": "http://localhost:11434/v1",
                 "OFFENSIVEX_LLM_MODEL": args.local_llm,
                 "OFFENSIVEX_LLM_API_KEY": "ollama",
-                # Qwen3.x reasoning models spend most tokens on hidden thinking; "none" is ~10x faster.
+                # Qwen3.x spends most tokens on hidden thinking; "none" is ~10x faster.
                 "OFFENSIVEX_LLM_REASONING_EFFORT": "none",
                 "OFFENSIVEX_LLM_TIMEOUT_SECONDS": "300",
                 "OFFENSIVEX_LLM_MAX_OUTPUT_TOKENS": "2048",
@@ -371,12 +412,9 @@ def main() -> int:
             return 1
         if args.rehearse:
             rehearse(api, lab_url, lab_port, creds)
-        say(
-            f"\nREADY\n  Dashboard : {api}/dashboard/\n  API       : {api}\n  Lab target: {lab_url}  (scope: domain:127.0.0.1@{lab_port})"
-        )
-        say(
-            "  Accounts  : demo-admin (admin), demo-analyst (analyst) - passwords in .demo/credentials.txt"
-        )
+        say(f"\nREADY\n  Dashboard : {api}/dashboard/\n  API       : {api}")
+        say(f"  Lab target: {lab_url}  (scope: domain:127.0.0.1@{lab_port})")
+        say("  Accounts  : demo-admin, demo-analyst - passwords in .demo/credentials.txt")
         say(f"  CLI       : set OFFENSIVEX_API_URL={api}")
         say("Ctrl-C to stop everything.")
         if FAILS:

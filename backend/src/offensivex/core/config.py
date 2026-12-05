@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     # goes through the authenticated API.
     dashboard_dir: str | None = None
 
+    # Folder for the retained tool artifacts behind `Evidence.artifact_ref`
+    # (docs/data/evidence-model.md), relative to the working directory. Empty: off.
+    artifact_dir: str = "artifacts/evidence"
+
     # --- Logging ---------------------------------------------------------------
     log_level: str = "INFO"
 
@@ -87,6 +91,12 @@ class Settings(BaseSettings):
     # permits private targets." Default-deny: false unless a developer/lab
     # deployment explicitly opts in.
     allow_private_targets: bool = False
+
+    # Source tree and image scanning (ADR-033), both off by default. `source_root`
+    # is one absolute folder (not a filesystem root) that source targets live
+    # under; local images may belong to other projects, hence the second switch.
+    source_root: str | None = None
+    allow_image_scans: bool = False
 
     # --- LLM provider configuration (placeholder; consumed starting the agent
     # framework, Phase 5 — see docs/architecture/agent-architecture.md and
@@ -128,6 +138,9 @@ class Settings(BaseSettings):
     # Off by default. Even when on, an artifact is loaded only if its SHA-256 equals
     # the operator-pinned value below (joblib/pickle is code execution — contract
     # section 7). `ml_models_dir` unset: <backend>/models. Pins: {filename: sha256}.
+    # Read-only AWS checks (ADR-028). Off by default; credentials come from the
+    # standard AWS chain and are never part of these settings.
+    cloud_enabled: bool = False
     ml_advisory_enabled: bool = False
     ml_models_dir: str | None = None
     ml_artifact_pins: dict[str, str] = Field(default_factory=dict)

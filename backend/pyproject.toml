@@ -33,6 +33,14 @@ dev = [
   "pytest-cov>=6.0,<7.0",
   "ruff>=0.7,<1.0",
   "mypy>=1.13,<2.0",
+  # Property tests for scope parsing and the Scope Guard.
+  "hypothesis>=6.170,<7.0",
+  # Fake AWS for the cloud checks' tests (ADR-028).
+  "moto[ec2,s3,iam,sts,s3control]>=5,<6",
+]
+# Optional read-only AWS checks (ADR-028). Without it they fail closed.
+cloud = [
+  "boto3>=1.34,<2",
 ]
 # Optional ML advisory layer (ADR-026). Pinned to the versions the artifacts were
 # trained with: a scikit-learn major.minor mismatch makes the loader refuse them.
@@ -76,6 +84,8 @@ ignore = ["S101"]  # assert is fine in tests
 # *inside* ephemeral sandbox containers, not the host filesystem — both
 # are false positives for Bandit's usual host-process/host-path concerns.
 "tests/integration/test_phase4_sandbox.py" = ["S108", "S603", "S607"]
+# Same reason: drives the `docker` CLI with fixed argv to run a lab container.
+"tests/integration/test_port_scan.py" = ["S603", "S607"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -91,7 +101,7 @@ disallow_untyped_defs = false
 
 # Optional ML extra: these libraries ship no stubs, and features.py is shared with the research notebooks.
 [[tool.mypy.overrides]]
-module = ["pandas", "joblib", "sklearn", "sklearn.*"]
+module = ["pandas", "joblib", "sklearn", "sklearn.*", "boto3", "boto3.*", "botocore.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

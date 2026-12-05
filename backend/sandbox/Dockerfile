@@ -1,6 +1,6 @@
 # The Sandbox proof image — Phase 4. Minimal on purpose: no tool binaries
-# are integrated yet (Nmap/Nuclei/etc. start Phase 6+), so this image only
-# needs enough to prove the containerization mechanics themselves
+# (Nmap has its own image, ./nmap/Dockerfile), so this one only needs enough
+# to prove the containerization mechanics themselves
 # (timeouts, process-tree kill, no-shell argv invocation, non-root,
 # read-only filesystem) — see docs/tools/sandbox.md and
 # backend/src/offensivex/sandbox/container.py.

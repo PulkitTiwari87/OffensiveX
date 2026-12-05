@@ -1,10 +1,10 @@
 # OffensiveX User Guide (current version, verified 2026-10-17)
 
-Only commands and screens that were run or read in source are documented. Items marked *(not exercised)* exist but were not run.
+Only commands and screens that were run or read in source are documented. Items marked *(not exercised)* exist but were not run. Text about cookie, TLS, CORS, CVE, KEV/EPSS and the drawn graph was added from source on 2026-11-27 and was not part of that verification.
 
 ## 1. Introduction
 
-OffensiveX runs LLM-driven agents against a web target **you are authorized to test**. It does **not** discover CVEs, scan ports or exploit anything. Today it: resolves DNS, probes HTTP, checks three security headers (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`), re-checks each gap, builds a one-rule attack graph, scores risk with a fixed formula, and writes a JSON/Markdown report. Not implemented: cloud security, SARIF/PDF, graph drawing, CVE-based discovery. Trained ML models exist but are **not used by scans** (§8).
+OffensiveX runs LLM-driven agents against a web target **you are authorized to test**. It does **not** exploit anything. Today it: resolves DNS, probes HTTP, scans ports (`deep` mode only), checks three security headers (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`), cookie flags, the TLS certificate and CORS, re-checks each gap, matches announced nginx/Apache/PHP versions against CVE data you import (unconfirmed leads, tested with synthetic data only), builds a rule-based attack graph, scores risk with a fixed formula, and writes a JSON/Markdown report. AWS checks exist but are tested against a mock only. Findings also export to SARIF, CycloneDX, DefectDojo and BloodHound files. Not implemented: PDF. Trained ML models are advisory only and off by default (§8).
 
 ## 2. Requirements
 
@@ -17,7 +17,7 @@ docker compose up -d postgres                      # repo root
 cd backend
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -e ".[dev,ml]"   # Linux/macOS: .venv/bin/python
-.venv/Scripts/alembic upgrade head                 # creates the schema (head 0006)
+.venv/Scripts/alembic upgrade head                 # creates or upgrades the schema (head 0009)
 cd ../frontend && npm ci && npm run build          # dashboard -> frontend/dist
 ```
 Verify: `curl http://127.0.0.1:<port>/readyz` returns `{"status":"ok"}` once the backend runs. Do not commit `.env` files. There is **no default account** — create users with the admin command below.
@@ -41,7 +41,7 @@ Sign in with a user created via the admin command. Verified screens:
 - **Overview** — counts of targets, running assessments, findings by severity/status, recent assessments; banner shows LLM provider/model and whether private targets are allowed.
 - **Findings** — table with status/severity filters and search; columns severity, title, asset, status, confidence, risk, last seen; row opens evidence and risk breakdown. Risk = deterministic score (not ML).
 - **Targets / Assessments / Reports / Audit / System** — present in `frontend/src/pages`; Targets, Assessments, Findings, Overview and System appear in an analyst's sidebar. Targets lets analysts create targets and submit scope (host + port); admins approve/reject; Assessments launches and shows live status/failure reasons. *(Not clicked through individually beyond Overview and Findings.)*
-Limits: no graph visualisation; attack paths are a table.
+A drawn attack graph exists on the assessment page but has not yet been viewed in a browser.
 
 ## 6. CLI walkthrough (all verified unless noted)
 
@@ -54,6 +54,7 @@ offensivex target create --name N --type web_application --entry-point URL [--ex
 offensivex target list | show N
 offensivex authorization submit N --include domain:HOST@PORT --attestation "…" --valid-days D
 offensivex authorization approve N VERSION           # a different admin than the submitter
+offensivex scan N [--mode M] [--validate] [--report FILE]   # create + run + findings + report
 offensivex assessment create N [--mode quick|standard|deep] [--validate]
 offensivex assessment run ID --wait [--timeout S]    # exit 0 = completed, 7 = completed with errors
 offensivex assessment show|list|cancel ID            # cancel not exercised
@@ -66,17 +67,22 @@ Exit codes: 0 ok, 1 failed, 2 usage, 3 not logged in, 4 denied, 5 not found, 6 s
 
 ## 7. How analysis works
 
-Input is a target URL plus an approved scope. Agents decide *which in-scope host/URL to probe*; code does the probing. Findings arise only from deterministic scanner output. Severity is fixed per finding class; risk = severity × confidence × asset context × attack-graph bonus (`risk_model_v1`, marked `heuristic_not_validated`). Recommendations: the report states findings and evidence; the AI executive summary is prose and is checked for grounding. Data sources actually used: the target's HTTP responses and DNS. No NVD/KEV/EPSS lookups.
+Input is a target URL plus an approved scope. Agents decide *which in-scope host/URL to probe*; code does the probing. Findings arise only from deterministic scanner output. Severity is fixed per finding class (CVE matches use the CVSS v3 band); risk = severity × confidence × asset context × attack-graph bonus × exploit factor (`risk_model_v2`, marked `heuristic_not_validated`). Recommendations: the report states findings and evidence; the AI executive summary is prose and is checked for grounding. Data sources: the target's responses and DNS, plus offline files you import. No NVD/KEV/EPSS network lookups. Import them from `backend/` (the CVE import is refused if any of nginx, Apache httpd or PHP has no version range; the exploit import does not re-score stored findings):
+
+```bash
+.venv/Scripts/python.exe -m offensivex.admin import-cve-data FILE.json.gz [FILE...]
+.venv/Scripts/python.exe -m offensivex.admin import-exploit-data --kev KEV.csv --epss EPSS.csv.gz
+```
 
 ## 8. ML and AI in plain language
 
 - **LLM** (Gemini `gemini-3.1-flash-lite` in this setup): chooses actions within a fixed toolset and writes the summary. It cannot create findings, change severity, or set risk.
 - **Deterministic engines**: attack graph and risk score.
-- **Trained ML** (3 artifacts in `backend/models/`: severity regressor/classifier, exploit-likelihood): trained offline on 187,943 / 178,466 NVD CVEs from Kaggle. They read a CVE *description* (+ CWE, CVSS vector) and output an estimated score/band or a calibrated "will be in CISA KEV within 90 days" probability. **They only run when a finding has a CVE id and description — scans don't produce those — so for real scans the advisory endpoint returns `[]`.** Quality is modest (severity R² 0.41; exploit precision 2.7 % at 72 % recall). An empty or low estimate never means "safe". Details: `ML_AI_AUDIT.md`.
+- **Trained ML** (3 artifacts in `backend/models/`: severity regressor/classifier, exploit-likelihood): trained offline on 187,943 / 178,466 NVD CVEs from Kaggle. They read a CVE *description* (+ CWE, CVSS vector) and output an estimated score/band or a calibrated "will be in CISA KEV within 90 days" probability. **They only run when a finding has a CVE id and description, which only `cve_version_match` findings have (after a CVE import). With the feature off (the default) or for other findings the advisory endpoint returns `[]`.** Quality is modest (severity R² 0.41; exploit precision 2.7 % at 72 % recall). An empty or low estimate never means "safe". Details: `ML_AI_AUDIT.md`.
 
 ## 9. Database
 
-PostgreSQL `offensivex` in the `offensivex-postgres-1` container (volume `offensivex-postgres-data`). Inspect: `docker exec offensivex-postgres-1 psql -U offensivex -d offensivex -c "\dt"`. Schema: `docs/DATABASE_SCHEMA.md`. Initialize/upgrade: `alembic upgrade head`. Backup: `pg_dump` via `docker exec … > file.sql` *(not exercised)*. **Warning:** running the test suite currently writes users/targets into this same database (§11).
+PostgreSQL `offensivex` in the `offensivex-postgres-1` container (volume `offensivex-postgres-data`). Inspect: `docker exec offensivex-postgres-1 psql -U offensivex -d offensivex -c "\dt"`. Schema: `docs/DATABASE_SCHEMA.md`. Initialize/upgrade: `alembic upgrade head`. Backup: `pg_dump` via `docker exec … > file.sql` *(not exercised)*. Running the test suite without a separate test database drops and recreates this schema (§11).
 
 ## 10. Troubleshooting
 
@@ -96,22 +102,22 @@ PostgreSQL `offensivex` in the `offensivex-postgres-1` container (volume `offens
 
 ```bash
 cd backend
-.venv/Scripts/python.exe -m pytest -q          # 678 passed, 1 skipped, 3 deselected (8m31s in this audit)
-.venv/Scripts/python.exe -m ruff check . ; ruff format --check . ; mypy src   # ruff clean; mypy: 7 errors (pandas stubs)
-cd ../frontend && npm run typecheck && npm test && npm run build   # 29 tests pass
+.venv/Scripts/python.exe -m pytest -q          # 2467 passed, 1 skipped, 3 deselected, 1 xfailed (about 24 min, 2026-11-30)
+.venv/Scripts/python.exe -m ruff check . ; ruff format --check . ; mypy src   # clean
+cd ../frontend && npm run typecheck && npm test && npm run build   # 45 tests pass
 pytest -m real_llm tests/integration/test_real_llm.py              # opt-in, costs money; not run here
 ```
-Caveat: `tests/integration/test_phase2_api.py` hardcodes the dev DB URL, so a full run adds test users/targets to the dev database. Use a throw-away database/compose project if that matters.
+Set `OFFENSIVEX_TEST_DATABASE_URL` in `backend/.env` to a separate database first: the integration tests drop and recreate the schema of whatever database they use.
 
 ## 12. Limitations and roadmap
 
-Existing: sections above. Recommended next: a CVE-producing discovery capability (so ML and attack-graph rules have input), more attack-graph rules, wire the sandbox into an adapter, fix the test-DB isolation, add pandas-stubs, reconcile `README.md`/`CLAUDE.md` with `docs/roadmap/current-status.md`.
+Existing: sections above. Recommended next: a run with real NVD data, more attack-graph rules, reconcile `README.md`/`CLAUDE.md` with `docs/roadmap/current-status.md`.
 
 ## Reference table
 
 | Kind | Items |
 |---|---|
-| CLI | status, login, logout, whoami, admin create-user/set-password, target create/list/show, authorization submit/list/approve/reject, assessment create/run/show/list/cancel, finding list/show/override, report generate/list/get, audit list |
+| CLI | scan, status, login, logout, whoami, admin create-user/set-password, target create/list/show, authorization submit/list/approve/reject, assessment create/run/show/list/cancel, finding list/show/override, report generate/list/get, audit list |
 | Pages | `/dashboard/` (Overview), `/dashboard/findings`, Targets, Assessments, Reports, Audit, System, Login |
 | API | `docs/API_REFERENCE.md` (33 operations) |
 | Config files | `.env`, `backend/.env`, `.env.example`, `backend/pyproject.toml`, `backend/alembic.ini`, `docker-compose.yml`, `frontend/vite.config.ts` |

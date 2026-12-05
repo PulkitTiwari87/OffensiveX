@@ -21,7 +21,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 from sqlalchemy.orm import Session
 
 from offensivex.api.deps import (
@@ -35,6 +35,7 @@ from offensivex.auth.principal import Principal
 from offensivex.core.config import Settings
 from offensivex.db import models
 from offensivex.ml_advisory import service as ml_service
+from offensivex.reporting.builder import caveat_for
 from offensivex.services import audit
 from offensivex.services import findings as findings_service
 
@@ -61,8 +62,18 @@ class FindingResponse(BaseModel):
     risk_score: float | None
     first_seen: datetime
     last_seen: datetime
+    cve: str | None
+    cwe: str | None
+    cvss_score: float | None
+    cvss_vector: str | None
 
     model_config = {"from_attributes": True}
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def caveat(self) -> str | None:
+        """Derived from `source`, never stored (docs/security/version-cve-matching.md 4.4)."""
+        return caveat_for(self.source)
 
 
 class EvidenceResponse(BaseModel):
@@ -70,6 +81,8 @@ class EvidenceResponse(BaseModel):
     kind: models.EvidenceKind
     tool_execution_id: UUID
     excerpt: str
+    # Address of the retained artifact, not its content: no route serves that.
+    artifact_ref: str | None
     captured_at: datetime
 
     model_config = {"from_attributes": True}

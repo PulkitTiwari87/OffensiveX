@@ -2,13 +2,14 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Async, EmptyState, Notice, PageHeader, Panel, Tabs, download, fmtDate, useAsync } from "../ui";
+import { ReportSummary } from "./ReportSummary";
 
-type Format = "markdown" | "json";
+type View = "summary" | "markdown" | "json";
 
 export function ReportPage() {
   const { id = "" } = useParams();
   const report = useAsync(() => api.report(id), [id]);
-  const [tab, setTab] = useState<Format>("markdown");
+  const [tab, setTab] = useState<View>("summary");
 
   return (
     <Async state={report}>
@@ -16,7 +17,8 @@ export function ReportPage() {
         const json = r.content_json ? JSON.stringify(r.content_json, null, 2) : null;
         const markdown = r.content_markdown;
         const aiSummary = (r.provenance as { ai_summary?: { status?: string } }).ai_summary;
-        const shown = tab === "markdown" ? markdown : json;
+        const view: View = tab === "summary" && !r.content_json ? "markdown" : tab;
+        const shown = view === "markdown" ? markdown : json;
         return (
           <>
             <PageHeader
@@ -50,19 +52,22 @@ export function ReportPage() {
             <div className="panel">
               <Tabs
                 label="Report format"
-                value={tab}
+                value={view}
                 onChange={setTab}
                 tabs={[
+                  ...(r.content_json ? [{ id: "summary" as const, label: "Summary" }] : []),
                   { id: "markdown", label: "Markdown" },
                   { id: "json", label: "JSON" },
                 ]}
               />
-              <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-                {shown ? (
+              <div role="tabpanel" id={`panel-${view}`} aria-labelledby={`tab-${view}`}>
+                {view === "summary" && r.content_json ? (
+                  <ReportSummary data={r.content_json} />
+                ) : shown ? (
                   // Report text includes strings captured from targets; show it as plain text.
                   <pre className="report">{shown}</pre>
                 ) : (
-                  <EmptyState title={`This report was not generated in the ${tab} format.`} />
+                  <EmptyState title={`This report was not generated in the ${view} format.`} />
                 )}
               </div>
             </div>

@@ -41,6 +41,7 @@ from offensivex.tools.adapters.security_header_scan import SecurityHeaderScanAda
 from offensivex.tools.adapters.security_header_validation import SecurityHeaderValidationCheck
 from offensivex.tools.registry import ToolRegistry
 from tests.integration.auth_support import create_user, login
+from tests.integration.citing import citing
 
 pytestmark = pytest.mark.integration
 
@@ -184,6 +185,7 @@ def finish(**output: Any) -> AgentStep:
     return AgentStep(action="finish", output=output)
 
 
+@citing
 class Scripted:
     """Stands in for the model: replays steps and records every prompt."""
 
@@ -509,6 +511,7 @@ def test_validation_unresolved_is_always_allowed_and_forces_no_change(
 # --- Pipeline ------------------------------------------------------------------
 
 
+@citing
 class PipelineModel:
     """A scripted 'model' that plays each agent's role by reading the prompt."""
 

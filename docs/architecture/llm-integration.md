@@ -34,10 +34,10 @@ are what limit the damage if it succeeds anyway.
 | Phase | Agent | LLM decides | Deterministic / enforced |
 |---|---|---|---|
 | P6 | Recon | which in-scope hosts/URLs to resolve and probe, in what order, when to stop (scope is in its prompt) | Scope Guard; Asset/Observation rows written only by normalizers |
-| P8 | Vulnerability | which discovered endpoints to scan | the scanner (`security_header_scan`) and the normalizer create every Finding; the model **cannot** originate a finding. Only one scanner and one finding class exist, so "LLM-assisted discovery" today means choosing what to scan, not finding new classes |
+| P8 | Vulnerability | which discovered endpoints to scan | the scanners (header, cookie-flag, TLS-certificate, CORS) and their normalizers create these Findings; the model **cannot** originate a finding, so "LLM-assisted discovery" means choosing what to scan, not finding new classes |
 | P9 | Investigation | how to re-check one finding; the `notes` | check must target the finding's own endpoint; `still_present` must match the observation; evidence rows come from the tool result; cannot set CONFIRMED/REJECTED (not in its output schema) |
 | P10 | Validation | interpretation of the single registered check | opt-in gate at agent **and** registry; verdict must match the check; `unresolved` always allowed and changes nothing |
-| P14 | Reporting | the executive summary only | every other section is built from stored rows; summary must cite real evidence ids; remediation text stays fixed per header class (no LLM remediation prose yet) |
+| P14 | Reporting | the executive summary only | every other section is built from stored rows; summary must cite real evidence ids; remediation text is fixed per finding class (no LLM remediation prose yet) |
 | P12 attack graph, P13 risk | **none** — deterministic by design; an LLM narrative can never raise a score |
 
 "LLM-driven" here means the mechanics are in place and tested with a scripted model
@@ -46,8 +46,9 @@ standing in; it does **not** mean a real model has been observed doing it.
 ## Pipeline
 
 `services/pipeline.py` sequences the agents for a RUNNING assessment (Recon →
-Vulnerability → Investigation per finding → Validation per investigated finding if the
-assessment opted in), committing after each stage. A failed Recon/Vulnerability stage
+Vulnerability → CVE match and re-check (no LLM; only if a version was fingerprinted) →
+Investigation per finding → Validation per investigated finding if the assessment opted
+in; CVE findings go to neither agent), committing after each stage. A failed Recon/Vulnerability stage
 ends the run (`failed`); a failed per-finding stage is recorded and the rest continue
 (`completed_with_errors`), and a finding whose investigation failed is not validated.
 It is started with:
@@ -75,6 +76,7 @@ untracked `backend/.env`; nothing is committed.
 | `OFFENSIVEX_LLM_TIMEOUT_SECONDS` | — | `60` | Per-request timeout (≤ 600) |
 | `OFFENSIVEX_LLM_MAX_RETRIES` | — | `2` | Retries after the first attempt, for transient errors and malformed output only (0–5). Total attempts = 1 + this, always |
 | `OFFENSIVEX_LLM_MAX_OUTPUT_TOKENS` | — | `2048` | Output cap per call |
+| `OFFENSIVEX_LLM_REASONING_EFFORT` | — | unset | `none`/`minimal`/`low`/`medium`/`high`, sent as `reasoning_effort` by the OpenAI-compatible provider; `none` skips hidden thinking on local reasoning models |
 | `OFFENSIVEX_LLM_MAX_PROMPT_CHARS` | — | `60000` | A larger prompt is refused before it is sent |
 
 Enabled-but-incomplete configuration **fails at startup** with the missing variable
@@ -140,7 +142,9 @@ per turn never shares an event loop across calls.
 | Executive summary fails or is ungrounded | the report is still produced with **no** summary; `provenance.ai_summary = {status: "failed", error, …}` and a visible notice in the Markdown |
 
 Report provenance for the AI section records provider, model, `prompt_version`
-(`exec-summary-v1`) and status.
+(`exec-summary-v2`) and status. The v2 prompt never copies finding descriptions (so no
+CVE text), adds the version-match caveat when CVE findings are present, and halves its
+lists until it fits the size cap, reporting what was omitted.
 
 ## Testing
 

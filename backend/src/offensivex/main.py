@@ -26,6 +26,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from offensivex.api import (
@@ -34,6 +35,7 @@ from offensivex.api import (
     attack_graph,
     audit,
     auth,
+    events,
     findings,
     health,
     reports,
@@ -51,9 +53,10 @@ from offensivex.core.errors import (
     validation_error_handler,
 )
 from offensivex.core.logging import configure_logging, get_logger
-from offensivex.db.session import create_db_engine, create_session_factory
+from offensivex.db.session import create_db_engine, create_session_factory, session_scope
 from offensivex.db.transitions import InvalidTransitionError
 from offensivex.llm.base import try_get_llm_provider
+from offensivex.services import pipeline
 
 log = get_logger(__name__)
 
@@ -68,6 +71,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         environment=settings.environment,
         llm_enabled=settings.llm_enabled,
     )
+    try:
+        with session_scope(app.state.session_factory) as session:
+            if count := pipeline.fail_orphaned_runs(session):
+                log.warning("application.orphaned_runs_failed", count=count)
+    except SQLAlchemyError as exc:
+        # An unreachable database is reported by /readyz; it must not stop startup.
+        log.warning("application.orphan_check_skipped", error=type(exc).__name__)
     yield
     log.info("application.stopping")
 
@@ -142,11 +152,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     v1_router.include_router(targets.router)
     v1_router.include_router(assessments.router)
     v1_router.include_router(assets.router)
+    v1_router.include_router(events.router)
     v1_router.include_router(findings.router)
     v1_router.include_router(findings.detail_router)
     v1_router.include_router(attack_graph.router)
     v1_router.include_router(reports.router)
     v1_router.include_router(reports.detail_router)
+    v1_router.include_router(reports.export_router)
     v1_router.include_router(system.router)
     app.include_router(v1_router)
     _mount_dashboard(app, settings)

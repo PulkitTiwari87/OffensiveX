@@ -23,7 +23,9 @@ def settings() -> Settings:
     return Settings(
         environment="test",
         secret_key="test-secret-key-not-used-for-anything-real",
-        database_url="postgresql+psycopg://offensivex:offensivex@localhost:5433/offensivex",
+        # The test database when one is configured (tests/conftest.py sets this),
+        # so the suite never writes into the development database.
+        database_url=Settings(environment="test").database_url,
     )
 
 

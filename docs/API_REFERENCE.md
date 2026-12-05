@@ -1,5 +1,7 @@
 # API Reference
 
+**Dated 2026-10-17.** For later changes (CVE finding fields, attack-path hops, events) see [interfaces/api.md](interfaces/api.md).
+
 Source: live `GET /openapi.json` from the running backend (http://127.0.0.1:8001) on 2026-10-17, plus `backend/src/offensivex/api/*.py`. Interactive docs: `/docs` (FastAPI default; the OpenAPI JSON was fetched, the Swagger page was not opened).
 
 **Auth:** `POST /api/v1/auth/login` returns a session cookie `ofx_session` (HttpOnly, SameSite=Strict) and a `csrf_token`; state-changing requests must send `X-CSRF-Token`. Roles: viewer (read), analyst (+ targets/assessments/reports/finding override), admin (+ approve authorizations, users, audit). Errors are RFC-7807 JSON with `request_id`.
@@ -26,6 +28,7 @@ Source: live `GET /openapi.json` from the running backend (http://127.0.0.1:8001
 | GET | `/api/v1/assessments/{id}/attack-paths` | attack paths | **VERIFIED**: 1 path, `evidence_level: potential`, `path_risk: null` |
 | GET/POST | `/api/v1/assessments/{id}/reports` | list / generate (`formats`) | **VERIFIED** |
 | GET | `/api/v1/reports/{id}` | report content | |
+| GET | `/api/v1/assessments/{id}/exports/{format}` | file export: `sarif`, `cyclonedx`, `defectdojo`, `bloodhound` (ADR-034) | TESTED |
 | GET | `/api/v1/findings` | all findings (filters `status`, `severity`) | |
 | GET | `/api/v1/findings/{id}` | detail + evidence + risk breakdown | |
 | GET | `/api/v1/findings/{id}/ml-advisory` | advisory ML estimates | **VERIFIED** returns `{"ml_advisory": []}` for header findings |

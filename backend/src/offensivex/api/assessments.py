@@ -28,7 +28,8 @@ from offensivex.core.config import Settings
 from offensivex.core.errors import ServiceUnavailableError
 from offensivex.db import models
 from offensivex.services import assessments as assessments_service
-from offensivex.services import audit, pipeline
+from offensivex.services import audit, code_run, pipeline
+from offensivex.services.targets import CLOUD_TARGET_TYPE, LOCAL_TARGET_TYPES
 
 router = APIRouter(prefix="/assessments", tags=["assessments"])
 
@@ -75,12 +76,15 @@ def create_assessment(
     request: Request,
     actor: _WriteAssessments,
     session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> models.Assessment:
     assessment = assessments_service.create_assessment(
         session,
         target_id=body.target_id,
         scan_mode=body.scan_mode,
         validation_enabled=body.validation_enabled,
+        source_root=settings.source_root,
+        allow_image_scans=settings.allow_image_scans,
     )
     audit.record(
         session,
@@ -152,17 +156,45 @@ def run_assessment(
     authorization were enforced when the assessment was created and are enforced
     again by the Scope Guard on every tool call the agents make; this route adds
     no way around either."""
-    provider = request.app.state.llm_provider
-    if provider is None:
+    assessment = assessments_service.get_assessment(session, assessment_id)
+    # Cloud, source-tree and image assessments are deterministic checks only
+    # (ADR-028, ADR-033). The branch is on the stored target type, never on
+    # anything in the request.
+    is_cloud = assessment.target.type == CLOUD_TARGET_TYPE
+    uses_model = not is_cloud and assessment.target.type not in LOCAL_TARGET_TYPES
+    provider = request.app.state.llm_provider if uses_model else None
+    if is_cloud and not settings.cloud_enabled:
+        raise ServiceUnavailableError(
+            "Cloud assessments are off. Set OFFENSIVEX_CLOUD_ENABLED=true and restart."
+        )
+    if uses_model and provider is None:
         raise ServiceUnavailableError(
             "No LLM is configured, so agents cannot run. Set OFFENSIVEX_LLM_ENABLED=true plus "
             "PROVIDER, MODEL and API_KEY (see docs/architecture/llm-integration.md) and restart."
         )
-    assessment = assessments_service.get_assessment(session, assessment_id)
     assessments_service.assert_runnable(assessment)
     running: set[UUID] = request.app.state.running_assessments
     if assessment_id in running:
         raise assessments_service.AssessmentNotRunnableError("This assessment is already running.")
+    # Last, so that only an assessment that could otherwise start is ever ended.
+    if reason := code_run.switched_off_reason(
+        assessment.target.type,
+        source_root=settings.source_root,
+        allow_image_scans=settings.allow_image_scans,
+        approved_root=assessment.authorization.source_root,
+    ):
+        audit.record(
+            session,
+            action="pipeline.run",
+            outcome=models.AuditOutcome.DENIED,
+            actor=actor,
+            target_type="assessment",
+            target_id=assessment.id,
+            request_id=get_request_id(request),
+            details={"reason": reason},
+        )
+        pipeline.end_unrunnable(session, assessment, reason)  # commits both
+        raise ServiceUnavailableError(reason)
     running.add(assessment_id)
     audit.record(
         session,
@@ -171,7 +203,10 @@ def run_assessment(
         target_type="assessment",
         target_id=assessment.id,
         request_id=get_request_id(request),
-        details={"provider": provider.name, "model": getattr(provider, "model", None)},
+        details={
+            "provider": getattr(provider, "name", None),
+            "model": getattr(provider, "model", None),
+        },
     )
     session.commit()  # the intent is on record before the run begins
 
@@ -182,6 +217,9 @@ def run_assessment(
                 assessment_id=assessment_id,
                 llm_provider=provider,
                 allow_private_targets=settings.allow_private_targets,
+                cloud_enabled=settings.cloud_enabled,
+                source_root=settings.source_root,
+                allow_image_scans=settings.allow_image_scans,
             )
         finally:
             running.discard(assessment_id)

@@ -23,11 +23,15 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlsplit
 
 MAX_URL_LENGTH = 2048
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+REDACTED = "REDACTED"  # URL-safe: a redacted URL still parses, unchanged
+_USERINFO = re.compile(r"//[^/?#\s]*@")
+_PATH_PARAMETER = re.compile(r"(;[^;/=]*=)[^;/]+")  # `;jsessionid=...`
 
 
 class InvalidUrlError(ValueError):
@@ -62,17 +66,26 @@ class HttpUrl:
         return f"{self.scheme}://{self.host_header}{self.path}{suffix}"
 
 
+def _is_ipv6(text: str) -> bool:
+    try:
+        ipaddress.IPv6Address(text)
+    except ValueError:
+        return False
+    return True
+
+
 def parse_host(raw: str) -> str:
     """Validate and normalize a bare hostname or IP literal (no port)."""
     if not isinstance(raw, str):
         raise InvalidUrlError("Hostname must be a string.")
+    # Before strip/lower: U+212A lowercases to "k", and strip() eats non-ASCII spaces.
+    if not raw.isascii():
+        raise InvalidUrlError("Hostname must be ASCII (use punycode for internationalized names).")
     host = raw.strip().lower()
     if not host:
         raise InvalidUrlError("Hostname is empty.")
     if len(host) > 253:
         raise InvalidUrlError("Hostname is too long.")
-    if not host.isascii():
-        raise InvalidUrlError("Hostname must be ASCII (use punycode for internationalized names).")
     if any(ch in host for ch in "%\\@/?#[]") or any(ord(ch) <= 32 or ord(ch) == 127 for ch in host):
         raise InvalidUrlError(f"Hostname {raw!r} contains forbidden characters.")
     try:
@@ -127,6 +140,11 @@ def parse_http_url(raw: str, *, allow_query: bool) -> HttpUrl:
         raise InvalidUrlError("URL has no hostname.")
     if "@" in parts.netloc:
         raise InvalidUrlError("URLs with credentials (user@host) are not accepted.")
+    if "[" in parts.netloc or "]" in parts.netloc:
+        # urlsplit keeps what is inside the brackets and silently drops the rest.
+        bracketed = re.fullmatch(r"\[([^\[\]]*)\](:\d*)?", parts.netloc)
+        if bracketed is None or not _is_ipv6(bracketed[1]):
+            raise InvalidUrlError("Brackets must hold the whole host, as an IPv6 literal.")
     if parts.netloc.endswith(":"):
         raise InvalidUrlError("URL has an empty port.")
     if port == 0:
@@ -146,3 +164,26 @@ def parse_http_url(raw: str, *, allow_query: bool) -> HttpUrl:
         path=parts.path or "/",
         query=parts.query,
     )
+
+
+def redact_url(url: str) -> str:
+    """For storage and model prompts only, never for the request itself: mask
+    userinfo, path-parameter and query values (names are kept) and the fragment.
+    Never raises."""
+    rest, hash_, fragment = _USERINFO.sub(f"//{REDACTED}@", url).partition("#")
+    base, mark, query = rest.partition("?")
+    base = _PATH_PARAMETER.sub(rf"\g<1>{REDACTED}", base)
+    pairs = []
+    for pair in query.split("&"):
+        name, equals, value = pair.partition("=")
+        if equals:
+            pairs.append(f"{name}={REDACTED}" if value else pair)
+        else:  # a bare word may itself be the secret
+            pairs.append(REDACTED if pair else "")
+    return base + mark + "&".join(pairs) + hash_ + (REDACTED if fragment else "")
+
+
+def redact_request(request: dict[str, Any]) -> dict[str, Any]:
+    """A tool request as it may be recorded: its `url` redacted."""
+    url = request.get("url")
+    return {**request, "url": redact_url(url)} if isinstance(url, str) else request

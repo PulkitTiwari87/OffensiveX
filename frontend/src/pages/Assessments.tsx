@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type Assessment } from "../api";
+import { api, type Assessment, type AssessmentEvent } from "../api";
+import { AttackGraph, nodeLabel } from "../AttackGraph";
 import { capabilities, useAuth } from "../auth";
 import {
   Async,
@@ -208,7 +209,19 @@ function ReportsPanel({ assessmentId, canGenerate }: { assessmentId: string; can
   );
 }
 
-type DetailTab = "findings" | "assets" | "paths" | "reports";
+type DetailTab = "findings" | "assets" | "paths" | "activity" | "reports";
+
+/** One readable line per event; every value is rendered as text. */
+function describeEvent(e: AssessmentEvent): string {
+  const p = e.payload;
+  const text = (key: string) => (typeof p[key] === "string" ? (p[key] as string) : "");
+  if (e.type.startsWith("agent.")) return text("agent_type").replace(/_/g, " ");
+  if (e.type === "tool.started") return `${text("capability")} · scope ${text("scope_decision")}`;
+  if (e.type === "tool.completed") return text("capability");
+  if (e.type === "asset.discovered") return text("canonical_key");
+  if (e.type === "observation.created") return text("type").replace(/_/g, " ");
+  return text("final_status").replace(/_/g, " ");
+}
 
 export function AssessmentDetailPage() {
   const { id = "" } = useParams();
@@ -218,33 +231,39 @@ export function AssessmentDetailPage() {
   const findings = useAsync(() => api.findings({ assessment_id: id }), [id]);
   const assets = useAsync(() => api.assets(id), [id]);
   const paths = useAsync(() => api.attackPaths(id), [id]);
+  const events = useAsync(() => api.events(id), [id]);
   const control = useAction();
   const toast = useToast();
   const [tab, setTab] = useState<DetailTab>("findings");
   const [confirm, setConfirm] = useState<"start" | "cancel" | null>(null);
 
   const status = assessment.data?.status;
+  // A cancelled run's current agent finishes its model call after the status changes.
+  const live = status === "running" || !!assessment.data?.agent_runs.some((r) => r.status === "running");
   const reloadAssessment = assessment.reload;
   const reloadFindings = findings.reload;
   const reloadAssets = assets.reload;
   const reloadPaths = paths.reload;
+  const reloadEvents = events.reload;
 
   // While the pipeline is running, keep the page current.
   useEffect(() => {
-    if (status !== "running") return;
+    if (!live) return;
     const timer = setInterval(() => {
       reloadAssessment();
       reloadFindings();
       reloadAssets();
       reloadPaths();
+      reloadEvents();
     }, 3000);
     return () => clearInterval(timer);
-  }, [status, reloadAssessment, reloadFindings, reloadAssets, reloadPaths]);
+  }, [live, reloadAssessment, reloadFindings, reloadAssets, reloadPaths, reloadEvents]);
 
   const notStarted =
     assessment.data !== undefined &&
     assessment.data.status === "running" &&
-    assessment.data.agent_runs.every((r) => r.status === "queued");
+    // A report's own run does not start the assessment.
+    assessment.data.agent_runs.every((r) => r.agent_type === "reporting" || r.status === "queued");
 
   async function decide(kind: "start" | "cancel") {
     const done = await control.run(() => (kind === "start" ? api.runAssessment(id) : api.cancelAssessment(id)));
@@ -269,11 +288,13 @@ export function AssessmentDetailPage() {
               </>
             }
             actions={
-              can.write && notStarted ? (
+              can.write && a.status === "running" ? (
                 <>
-                  <button onClick={() => setConfirm("start")} disabled={control.busy}>
-                    Start run
-                  </button>
+                  {notStarted && (
+                    <button onClick={() => setConfirm("start")} disabled={control.busy}>
+                      Start run
+                    </button>
+                  )}
                   <button className="danger" onClick={() => setConfirm("cancel")} disabled={control.busy}>
                     Cancel
                   </button>
@@ -317,6 +338,7 @@ export function AssessmentDetailPage() {
             <ConfirmDialog
               title={confirm === "start" ? "Start this assessment?" : "Cancel this assessment?"}
               confirmLabel={confirm === "start" ? "Start run" : "Cancel assessment"}
+              dismissLabel={confirm === "cancel" ? "Keep it" : "Cancel"}
               danger={confirm === "cancel"}
               busy={control.busy}
               onConfirm={() => void decide(confirm)}
@@ -324,7 +346,9 @@ export function AssessmentDetailPage() {
             >
               {confirm === "start"
                 ? "The agents will run tools against the target's approved scope. Scope enforcement applies to every call."
-                : "The assessment will not run. This cannot be undone."}
+                : notStarted
+                  ? "The assessment will not run. This cannot be undone."
+                  : "No further tool calls will be made. Results already recorded are kept. This cannot be undone."}
             </ConfirmDialog>
           )}
           <div className="panel">
@@ -336,6 +360,7 @@ export function AssessmentDetailPage() {
                 { id: "findings", label: "Findings", count: findings.data?.length },
                 { id: "assets", label: "Assets", count: assets.data?.length },
                 { id: "paths", label: "Attack paths", count: paths.data?.length },
+                { id: "activity", label: "Activity", count: events.data?.length },
                 { id: "reports", label: "Reports" },
               ]}
             />
@@ -394,14 +419,18 @@ export function AssessmentDetailPage() {
                   list.length === 0 ? (
                     <EmptyState title="No attack paths were derived.">
                       This does not mean the target is safe — it only means no curated rule connected the observed
-                      findings.
+                      findings. No path is proof of exploitation.
                     </EmptyState>
                   ) : (
                     <>
+                      {/* Mounted only while visible: a hidden container has no size to lay out in. */}
+                      {tab === "paths" && <AttackGraph paths={list} />}
                       <div className="table-wrap">
                         <table className="stack">
                           <thead>
                             <tr>
+                              <th>From</th>
+                              <th>To</th>
                               <th className="num">Hops</th>
                               <th>Evidence level</th>
                               <th className="num">Path risk</th>
@@ -411,6 +440,12 @@ export function AssessmentDetailPage() {
                           <tbody>
                             {list.map((p) => (
                               <tr key={p.id}>
+                                <td className="mono" data-label="From">
+                                  {nodeLabel(list, p.entry_node_id)}
+                                </td>
+                                <td className="mono" data-label="To">
+                                  {nodeLabel(list, p.target_node_id)}
+                                </td>
                                 <td className="num" data-label="Hops">
                                   {p.edge_ids.length}
                                 </td>
@@ -433,6 +468,34 @@ export function AssessmentDetailPage() {
                     </>
                   )
                 }
+              </Async>
+            </div>
+            <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== "activity"}>
+              <Async state={events} empty={(l) => l.length === 0} emptyContent={<EmptyState title="No activity yet." />}>
+                {(list) => (
+                  <div className="table-wrap">
+                    <table className="stack">
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Event</th>
+                          <th>Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.map((e, i) => (
+                          <tr key={`${e.occurred_at}-${i}`}>
+                            <td data-label="Time">{fmtDate(e.occurred_at)}</td>
+                            <td className="mono" data-label="Event">
+                              {e.type}
+                            </td>
+                            <td data-label="Detail">{describeEvent(e)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </Async>
             </div>
             <div role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" hidden={tab !== "reports"}>

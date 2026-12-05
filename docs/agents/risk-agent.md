@@ -1,6 +1,6 @@
 # Risk Agent
 
-Status: PLANNED
+Status: IMPLEMENTED (deterministic engine, no model); see [../roadmap/current-status.md](../roadmap/current-status.md)
 Related: [../security/risk-analysis.md](../security/risk-analysis.md) · [../data/attack-graph.md](../data/attack-graph.md)
 
 ## Purpose

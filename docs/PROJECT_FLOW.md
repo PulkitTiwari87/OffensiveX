@@ -18,7 +18,7 @@ Executed 2026-10-17 against the local lab fixture (`http://127.0.0.1:8099/`, a s
 | 12 | Risk | `risk/engine.py`: `severity_weight×10 × confidence × (criticality+exposure)/2 × graph_factor` | HSTS 2.5, XCTO 2.5, XFO 2.88 (+ attack-graph bonus) |
 | 13 | Persistence | each stage `commit()`s; rows in `agent_runs, tool_executions, assets, observations, findings, evidence, attack_*` | 5 agent runs succeeded; assessment `completed` in ~24 s |
 | 14 | ML | **Not called** during the run. `GET /findings/{id}/ml-advisory` afterwards → `[]` | no CVE on finding |
-| 15 | Report | `POST …/reports` → `reporting/builder.py` (deterministic sections + LLM "Executive Summary (AI-generated)" checked for grounding); findings become `reported` | JSON + Markdown generated |
+| 15 | Report | `POST …/reports` → `reporting/builder.py` (deterministic sections + LLM "Executive Summary (AI-generated)" checked for grounding); finding statuses are not changed (ADR-035; at the time of this run they became `reported`) | JSON + Markdown generated |
 | 16 | Delivery | CLI `finding list/show`, `report generate -o`; dashboard `/dashboard/` Overview & Findings read the same API/DB | verified in the in-app browser |
 
 ## Scoring, in plain terms

@@ -1,6 +1,6 @@
 # Reporting Agent
 
-Status: PLANNED
+Status: IMPLEMENTED for JSON and Markdown, with the differences under "What is built"
 Related: [../reporting/reporting.md](../reporting/reporting.md) · [../data/evidence-model.md](../data/evidence-model.md)
 
 ## Purpose
@@ -26,6 +26,12 @@ Deterministic sections (scope, attack surface, findings table, risk breakdown, a
 ## Data produced
 
 A `Report` row referencing the assessment and the specific findings/evidence it includes; reports are immutable snapshots — regenerating creates a new report rather than editing one in place (unchanged from the original design).
+
+## What is built
+
+- `reporting/builder.py`. The only model-written prose is the executive summary, checked against the report's evidence IDs. **Remediation is fixed, reviewed text per finding class, not model-written** (ADR-038).
+- Each report records one `reporting` agent run (its ID is in the report's provenance). It calls no tool, and it never counts toward whether the assessment has started, failed or finished.
+- Output is JSON and Markdown. SARIF and other files exist as exports, not report formats (ADR-034). PDF is not built.
 
 ## Interaction with other agents
 

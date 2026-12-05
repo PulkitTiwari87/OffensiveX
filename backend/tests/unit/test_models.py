@@ -42,6 +42,14 @@ _EXPECTED_TABLES = {
     "users",
     "auth_sessions",
     "audit_log",
+    # Added by migration 0008 (ADR-029): the imported CVE snapshot.
+    "cve_snapshots",
+    "cve_records",
+    "cve_product_ranges",
+    # Added by migration 0009 (ADR-030): the imported KEV and EPSS data.
+    "exploit_snapshots",
+    "kev_entries",
+    "epss_scores",
 }
 
 

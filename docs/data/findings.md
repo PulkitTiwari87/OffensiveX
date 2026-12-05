@@ -21,6 +21,28 @@ stateDiagram-v2
 
 **Only two things can move a finding to `CONFIRMED` or `REJECTED`: the Validation Agent's checked outcome, or an explicit, audited analyst override** (see [../agents/investigation-agent.md](../agents/investigation-agent.md) and [../agents/validation-agent.md](../agents/validation-agent.md), both of which state this explicitly). Investigation alone — however strongly evidenced — never promotes a finding past `INVESTIGATING`. If an assessment has validation disabled (the default), an investigated finding's ceiling is `INVESTIGATING`, reported as **unconfirmed**, unless an analyst manually confirms or rejects it through the explicit override path. (An earlier version of this diagram allowed "strongly evidenced" findings to reach `CONFIRMED` without validation; that was a documentation contradiction, corrected here — see `roadmap/implementation-blueprint.md` §14.)
 
+**Generating a report does not change a finding's status** (ADR-035, [../Decision.md](../Decision.md)), so an analyst can still confirm or reject an `INVESTIGATING` finding afterwards. The edges into `REPORTED` remain in the state machine, but nothing in the application takes them. Findings that an earlier version left `REPORTED` stay that way; reports and exports read their earlier verdict from report provenance (`finding_statuses`) or stored JSON, and say so when it was not recorded.
+
+## Finding sources built today
+
+The three newer web classes are `TESTED` against local lab servers only; CVE matching is `MOCKED` (synthetic data only).
+
+| `source` | `affected_component` | Severity | Confidence | Re-check and validation | Attack-graph rule |
+|---|---|---|---|---|---|
+| `security_header_scan` | header name | medium | 1.0 | same scan; `security_header_validation_check` | `X-Frame-Options` only |
+| `cookie_flag_scan` | `<cookie name>: <HttpOnly\|SameSite\|Secure>` (`Secure` over HTTPS only) | low | 1.0 | same scan; `cookie_flag_validation_check` | none |
+| `tls_certificate_scan` | `expired`, `not yet valid`, `hostname mismatch`, `untrusted chain`, `expires within 30 days` | medium; low for expiring | 1.0 | same scan; `tls_certificate_validation_check` | none |
+| `tls_configuration_scan` (deep scans) | `SSL 2 offered`, `SSL 3 offered`, `TLS 1.0 offered`, `TLS 1.1 offered`, `NULL ciphers offered`, `anonymous ciphers offered`, `export ciphers offered`, `low-strength ciphers offered`, `3DES or IDEA ciphers offered`, `no server cipher order` (only if CBC or weaker suites are offered) | low for TLS 1.0, TLS 1.1, 3DES/IDEA and cipher order; else medium. Fixed in our normalizer, not testssl's rating, not CVSS | 1.0 | same scan; `tls_configuration_validation_check` | none |
+| `cors_scan` | `reflects any origin with credentials`, `reflects any origin`, `null origin allowed with credentials` | medium for the first; else low | 1.0 | same scan; `cors_validation_check` | none |
+| `zap_passive_scan` (deep scans) | `private IP address in the response` (ZAP rule 2), `debug error message in the response` (10023), `application error message in the response` (90022) | low (fixed in our normalizer, not ZAP's rating, not CVSS) | 0.5 (a text pattern) | same scan, same URL; `zap_passive_validation_check`. Rejects only on a fetched 2xx page without the match | none |
+| `cve_version_match` | `CVE-YYYY-NNNN (product version)` | CVSS v3.x band | 0.5; 0.3 with a distribution marker | one `http_probe` re-check; **no validation check** | CVE rules, if vector and CWE qualify |
+
+A 4xx/5xx response yields no cookie or CORS finding; missing headers are judged on 2xx only. Weak protocols and cipher categories come only from `tls_configuration_scan` (IMPLEMENTED, local lab only); certificates only from `tls_certificate_scan`. CBC suites alone are not reported. A server that drops some handshakes can make an offered option look absent.
+
+`zap_passive_scan` is IMPLEMENTED (local lab only). A 4xx/5xx response yields no finding from it. Its evidence names the URL and the condition; the matched text is not stored.
+
+For `cve_version_match`, a deterministic step (no LLM) moves `DISCOVERED → SUSPECTED`, and the re-check moves it `→ INVESTIGATING` if the version is still announced. The Investigation and Validation agents refuse this source, so only an analyst override confirms or rejects it, and only from `INVESTIGATING` ([../security/version-cve-matching.md](../security/version-cve-matching.md)).
+
 ## Why scanner output should not automatically become a confirmed vulnerability
 
 Explained in full in [../security/vulnerability-discovery.md](../security/vulnerability-discovery.md) and [../security/validation.md](../security/validation.md); in short: scanners produce hypotheses with a known false-positive rate, and reporting every hit as confirmed would mean OffensiveX occasionally reports something false as a real vulnerability — which the project's guardrails explicitly forbid (never "fabricate findings," [../Guardrail.md §3](../Guardrail.md#3-safety--never)).

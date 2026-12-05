@@ -52,6 +52,8 @@ export interface ScopeRule {
   pattern: string;
   is_exclusion: boolean;
   ports: string | null;
+  /** `aws_account` rules only. */
+  regions?: string | null;
 }
 export type AuthorizationStatus = "pending" | "approved" | "rejected" | "revoked" | "expired";
 export interface Authorization {
@@ -64,6 +66,8 @@ export interface Authorization {
   attestation: string | null;
   submitted_by_id: string | null;
   decided_by_id: string | null;
+  /** `source_tree` targets only: the server folder an approval is for. */
+  source_root?: string | null;
   scope_rules: ScopeRule[];
 }
 export type AssessmentStatus =
@@ -120,6 +124,12 @@ export interface Finding {
   risk_score: number | null;
   first_seen: string;
   last_seen: string;
+  cve: string | null;
+  cwe: string | null;
+  cvss_score: number | null;
+  cvss_vector: string | null;
+  /** Set by the server for version matches; null for every other finding. */
+  caveat: string | null;
 }
 export interface Evidence {
   id: string;
@@ -142,6 +152,25 @@ export interface Asset {
   exposure: Impact | null;
   scope_state: string;
 }
+export interface AssessmentEvent {
+  type: string;
+  occurred_at: string;
+  payload: Record<string, unknown>;
+}
+export interface AttackHopNode {
+  node_id: string;
+  asset: string;
+  access_level: string;
+}
+export interface AttackHop {
+  edge_id: string;
+  source: AttackHopNode;
+  destination: AttackHopNode;
+  relationship: string;
+  evidence_level: string;
+  rule_id: string | null;
+  finding_id: string | null;
+}
 export interface AttackPath {
   id: string;
   entry_node_id: string;
@@ -150,6 +179,8 @@ export interface AttackPath {
   path_risk: number | null;
   evidence_level: string;
   rules_version: string | null;
+  /** In `edge_ids` order; shorter than `edge_ids` if a step could not be resolved. */
+  hops: AttackHop[];
 }
 export interface Report {
   id: string;
@@ -290,6 +321,7 @@ export const api = {
   cancelAssessment: (id: string) => post<Assessment>(`/assessments/${id}/cancel`),
   assets: (id: string) => get<Asset[]>(`/assessments/${id}/assets`),
   attackPaths: (id: string) => get<AttackPath[]>(`/assessments/${id}/attack-paths`),
+  events: (id: string) => get<AssessmentEvent[]>(`/assessments/${id}/events`),
 
   findings: (params: { assessment_id?: string; status?: string; severity?: string } = {}) =>
     get<Finding[]>(`/findings${qs(params)}`),

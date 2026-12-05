@@ -19,10 +19,18 @@ section 22 says to avoid.
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 
 from offensivex.core.errors import OffensiveXError
 from offensivex.core.ports import InvalidPortSpecError, parse_port_spec
+from offensivex.tools.scope_guard import (
+    IMAGE_RULE_TYPE,
+    SOURCE_RULE_TYPE,
+    is_unenforceable_exclusion,
+    is_valid_image_reference,
+    is_valid_source_path,
+)
 
 # Exact catch-all patterns Guardrail.md section 2.6 names: "0.0.0.0/0,
 # ::/0, TLD-only wildcards". A bare "*" is the degenerate TLD-only case for
@@ -48,6 +56,58 @@ class ScopeRuleInput:
     # None = host-only rule: an include covers ports 80/443 only, an exclude
     # covers every port (offensivex.core.ports, ADR-024).
     ports: str | None = None
+    # `aws_account` rules only (ADR-028): "eu-west-1,us-east-1".
+    regions: str | None = None
+
+
+_AWS_ACCOUNT = re.compile(r"\d{12}")
+_AWS_REGION = re.compile(r"[a-z]{2}(-gov)?-[a-z]+-\d")
+
+
+def normalize_regions(spec: str) -> str:
+    """Canonical form of an explicit region list; no "all", no wildcard."""
+    regions = [part.strip() for part in spec.split(",")]
+    if not all(_AWS_REGION.fullmatch(region) for region in regions):
+        raise ScopeValidationError(
+            f"{spec!r} is not an explicit list of AWS regions such as 'eu-west-1,us-east-1'."
+        )
+    return ",".join(sorted(set(regions)))
+
+
+def _validate_cloud_rule(rule: ScopeRuleInput) -> None:
+    if not _AWS_ACCOUNT.fullmatch(rule.pattern):
+        raise ScopeValidationError(
+            f"An aws_account rule needs a 12-digit account id, not {rule.pattern!r}."
+        )
+    if rule.ports is not None:
+        raise ScopeValidationError("An aws_account rule has no ports.")
+    if rule.regions is not None:
+        normalize_regions(rule.regions)
+    elif not rule.is_exclusion:
+        raise ScopeValidationError("An aws_account include rule must list its regions.")
+
+
+def _validate_local_rule(rule: ScopeRuleInput) -> None:
+    """`source_tree` and `container_image` (ADR-033)."""
+    if rule.ports is not None or rule.regions is not None:
+        raise ScopeValidationError(f"A {rule.rule_type} rule has no ports or regions.")
+    if rule.rule_type == SOURCE_RULE_TYPE:
+        if not is_valid_source_path(rule.pattern):
+            raise ScopeValidationError(
+                f"{rule.pattern!r} is not a relative path under the source root: '/' separated "
+                "segments of letters, digits, '.', '_' and '-', never '.', '..', '.git', a "
+                "trailing dot or a Windows device name."
+            )
+        return
+    if rule.is_exclusion:
+        raise ScopeValidationError(
+            "A container_image rule cannot exclude: nothing smaller than an image can be left out."
+        )
+    if not is_valid_image_reference(rule.pattern):
+        raise ScopeValidationError(
+            f"{rule.pattern!r} is not an exact image: use 'name@sha256:<64 hex>' or "
+            "'sha256:<64 hex>'. Tags are not accepted."
+        )
 
 
 def _is_tld_only_wildcard(pattern: str) -> bool:
@@ -103,6 +163,14 @@ def validate_scope_rules(rules: list[ScopeRuleInput], *, allow_private_targets: 
         raise ScopeValidationError("An authorization must have at least one scope rule.")
 
     for rule in rules:
+        if rule.rule_type == "aws_account":
+            _validate_cloud_rule(rule)
+            continue
+        if rule.rule_type in (SOURCE_RULE_TYPE, IMAGE_RULE_TYPE):
+            _validate_local_rule(rule)
+            continue
+        if rule.regions is not None:
+            raise ScopeValidationError("Only aws_account rules take regions.")
         if rule.ports is not None:
             try:
                 parse_port_spec(rule.ports)
@@ -129,6 +197,12 @@ def validate_scope_rules(rules: list[ScopeRuleInput], *, allow_private_targets: 
                 f"Scope rule {rule.pattern!r} targets a private/loopback/link-local/"
                 "reserved address. Set OFFENSIVEX_ALLOW_PRIVATE_TARGETS=true to permit "
                 "this for lab/development use (Guardrail.md section 2.7)."
+            )
+        if is_unenforceable_exclusion(rule):
+            raise ScopeValidationError(
+                f"Exclude rule {rule.rule_type!r} {rule.pattern!r} cannot be enforced: use a "
+                "'domain' rule with a bare hostname (or '*.' name) or a 'cidr' rule "
+                "(Guardrail.md section 2.2, exclude wins)."
             )
 
     if all(rule.is_exclusion for rule in rules):

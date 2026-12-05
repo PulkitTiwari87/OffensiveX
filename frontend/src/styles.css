@@ -476,6 +476,31 @@ pre {
   gap: var(--s-2);
 }
 
+/* ---------- attack graph ---------- */
+.graph-canvas {
+  height: 22rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.graph-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin: var(--s-3) 0;
+  padding: 0;
+}
+.graph-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.graph-legend svg {
+  flex: none;
+}
+
 /* ---------- tables ---------- */
 .table-wrap {
   overflow-x: auto;

@@ -49,6 +49,9 @@ notebooks/**/data_cache/
 backend/models/
 labs/**/data/
 
+# Local undo copies of uncommitted work
+.superlite/backups/
+
 # Demo launcher output
 .demo/
 .baseline-pytest.log

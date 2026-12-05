@@ -17,13 +17,14 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from offensivex.core.config import Settings
 from offensivex.db import models
+from offensivex.db.transitions import assert_valid_transition
 from offensivex.services import assessments as assessments_service
 from offensivex.services import targets as targets_service
 from offensivex.services.scope import ScopeRuleInput, ScopeValidationError
@@ -31,7 +32,7 @@ from offensivex.tools.adapters.dns_resolution import DnsResolutionAdapter
 from offensivex.tools.adapters.http_probe import HttpProbeAdapter
 from offensivex.tools.adapters.security_header_scan import SecurityHeaderScanAdapter
 from offensivex.tools.adapters.security_header_validation import SecurityHeaderValidationCheck
-from offensivex.tools.registry import ScopeViolationError, ToolRegistry
+from offensivex.tools.registry import ExecutionPlan, ScopeViolationError, ToolRegistry
 from offensivex.tools.scope_guard import check_destination
 from tests.integration.auth_support import authenticated_client
 
@@ -623,3 +624,132 @@ def test_migration_0006_is_additive_and_legacy_rules_keep_their_host_only_meanin
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{scratch}" WITH (FORCE)'))
         admin.dispose()
+
+
+# --- the authorization gate at the registry chokepoint (Guardrail.md section 2) -----------------
+
+
+def _gated_assessment(
+    session: Session,
+    port: int,
+    *,
+    decision: str = "approve",
+    starts: timedelta = timedelta(minutes=-1),
+    ends: timedelta = timedelta(days=1),
+) -> models.Assessment:
+    """Built directly: `create_assessment` would itself refuse these authorizations."""
+    target = targets_service.create_target(session, name=unique_name(), type_="web_application")
+    now = datetime.now(UTC)
+    authorization = targets_service.submit_authorization(
+        session,
+        target_id=target.id,
+        scope_rules=[ScopeRuleInput("domain", "localhost", ports=str(port))],
+        attestation="synthetic lab server",
+        valid_from=now + starts,
+        valid_until=now + ends,
+        allow_private_targets=True,
+    )
+    if decision != "pending":
+        decide = getattr(targets_service, f"{decision}_authorization")
+        decide(session, target_id=target.id, version=authorization.version)
+    assessment = models.Assessment(
+        target_id=target.id,
+        authorization_id=authorization.id,
+        status=models.AssessmentStatus.RUNNING,
+    )
+    session.add(assessment)
+    session.flush()
+    return assessment
+
+
+def _assert_refused(
+    session: Session, assessment: models.Assessment, server: Lab, match: str, hits: int = 0
+) -> None:
+    reg = registry_for(HttpProbeAdapter(), allow_private=True)
+    # Not `last_execution`: rows written in one transaction share `created_at`.
+    before = set(session.scalars(select(models.ToolExecution.id)))
+    with pytest.raises(ScopeViolationError, match=match):
+        probe(session, reg, assessment, f"http://localhost:{server.port}/")
+    assert server.hits == hits
+    (row,) = session.scalars(
+        select(models.ToolExecution).where(models.ToolExecution.id.not_in(before))
+    ).all()
+    assert row.scope_decision is models.ScopeDecision.DENIED
+    assert row.status is models.ToolExecutionStatus.DENIED
+    assert row.started_at is None and row.artifact_hash is None
+    assert row.argv["ports"] == [server.port]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"starts": timedelta(days=-2), "ends": timedelta(days=-1)}, "expired"),
+        ({"starts": timedelta(days=1), "ends": timedelta(days=2)}, "not valid yet"),
+        ({"decision": "pending"}, "is pending"),
+        ({"decision": "reject"}, "is rejected"),
+    ],
+    ids=["expired", "not_yet_valid", "pending", "rejected"],
+)
+def test_inactive_authorization_is_refused_before_anything_connects(
+    session: Session, lab, kwargs: dict[str, Any], match: str
+) -> None:
+    server = lab()
+    assessment = _gated_assessment(session, server.port, **kwargs)
+    _assert_refused(session, assessment, server, match)
+
+
+def test_revoked_authorization_is_refused(session: Session, lab) -> None:
+    server = lab()
+    assessment = _gated_assessment(session, server.port)
+    authorization = assessment.authorization
+    assert_valid_transition(authorization.status, models.AuthorizationStatus.REVOKED)
+    authorization.status = models.AuthorizationStatus.REVOKED
+    session.flush()
+    _assert_refused(session, assessment, server, "is revoked")
+
+
+def test_empty_scope_is_refused_even_for_a_plan_without_destinations(session: Session, lab) -> None:
+    server = lab()
+    assessment = _gated_assessment(session, server.port)
+    assert assessment.authorization.scope_rules  # loaded: the check must not trust this copy
+    session.execute(
+        delete(models.ScopeRule).where(
+            models.ScopeRule.authorization_id == assessment.authorization_id
+        ),
+        execution_options={"synchronize_session": False},
+    )
+    _assert_refused(session, assessment, server, "scope is empty")
+
+    class NoDestinations(HttpProbeAdapter):
+        def plan(self, request: dict[str, Any]) -> ExecutionPlan:
+            return ExecutionPlan(capability="http_probe", destinations=[])
+
+        def run(self, plan: ExecutionPlan) -> bytes:
+            raise AssertionError("ran with an empty scope")
+
+    with pytest.raises(ScopeViolationError, match="scope is empty"):
+        probe(session, registry_for(NoDestinations()), assessment, "http://localhost/")
+
+
+def test_revocation_committed_by_another_session_stops_the_next_call(
+    session: Session, db_engine, lab
+) -> None:
+    server = lab()
+    assessment = _gated_assessment(session, server.port)
+    session.commit()
+    reg = registry_for(HttpProbeAdapter(), allow_private=True)
+    # Loaded into this session's identity map, where it stays "approved".
+    assert assessment.authorization.status is models.AuthorizationStatus.APPROVED
+    probe(session, reg, assessment, f"http://localhost:{server.port}/")
+    assert server.hits == 1
+
+    with Session(db_engine) as other:
+        authorization = other.get(models.Authorization, assessment.authorization_id)
+        assert authorization is not None
+        assert_valid_transition(authorization.status, models.AuthorizationStatus.REVOKED)
+        authorization.status = models.AuthorizationStatus.REVOKED
+        other.commit()
+
+    # No commit, rollback or expire here: the same transaction of the same run.
+    assert assessment.authorization.status is models.AuthorizationStatus.APPROVED
+    _assert_refused(session, assessment, server, "is revoked", hits=1)

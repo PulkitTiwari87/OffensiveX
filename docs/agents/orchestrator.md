@@ -1,6 +1,6 @@
 # Orchestrator
 
-Status: PLANNED
+Status: PARTIAL — a sequential, in-process stage runner exists (`services/pipeline.py`); the queue, retries, prioritization and concurrency below are PLANNED. See [What is built](#what-is-built).
 Related: [../architecture/agent-architecture.md](../architecture/agent-architecture.md) · [../data/data-model.md](../data/data-model.md)
 
 ## Purpose
@@ -49,3 +49,10 @@ The orchestrator is the only component that schedules agent runs; agents never s
 ## Security constraints
 
 The orchestrator cannot itself invoke the Tool Registry — it has no tool access at all, by construction, which is what keeps "coordinate the assessment" and "touch the target" as two separate, separately-audited privileges.
+
+## What is built
+
+- Stages run in order in one process: Recon → Vulnerability → CVE match → Investigation → Validation (opt-in) → attack graph and risk. No queue, no retries, no prioritization, no concurrency, single API worker.
+- A stage is committed as `running` when it starts, so the dashboard and CLI show progress while the model is still working.
+- **Cancellation** stops a running pipeline: the Tool Registry refuses any further call for a cancelled assessment, no later stage is scheduled, and the `cancelled` status is never overwritten. A model call already in flight is not interrupted; its result is discarded or recorded, and it can trigger no tool call.
+- **Restart recovery:** at API startup, runs that this API started and a restart abandoned are marked `failed` with the reason. Runs started with `admin run-assessment` (a separate process) are left alone.

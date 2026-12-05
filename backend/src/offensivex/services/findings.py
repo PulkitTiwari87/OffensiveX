@@ -18,9 +18,11 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from offensivex.attack_graph.engine import build_attack_graph, find_attack_paths
 from offensivex.core.errors import NotFoundError, OffensiveXError
 from offensivex.db import models
 from offensivex.db.transitions import assert_valid_transition
+from offensivex.risk.engine import score_assessment_findings
 from offensivex.services.assessments import get_assessment
 
 
@@ -84,16 +86,27 @@ def override_finding_status(
         )
     finding.status = new_status
     session.flush()
+    _refresh_derived_results(session, finding.assessment_id)
     return finding
 
 
+def _refresh_derived_results(session: Session, assessment_id: object) -> None:
+    """A verdict changes which edges exist and what findings score, so the
+    deterministic engines run again. A running assessment is left to the
+    pipeline, which does this when it ends."""
+    assessment = session.get(models.Assessment, assessment_id)
+    if assessment is None or assessment.status is models.AssessmentStatus.RUNNING:
+        return
+    build_attack_graph(session, assessment)
+    find_attack_paths(session, assessment)
+    score_assessment_findings(session, assessment)
+
+
 def mark_finding_reported(session: Session, finding_id: UUID) -> models.Finding:
-    """The last edge in docs/data/findings.md's lifecycle:
-    `{CONFIRMED,REJECTED,INVESTIGATING,SUSPECTED} -> REPORTED` — a
-    finding appearing in a generated report (the Reporting Agent, Phase
-    14, is the real caller; this completes the Phase 11 "full lifecycle"
-    requirement ahead of that agent existing, same incremental pattern as
-    every other phase so far).
+    """The `{CONFIRMED,REJECTED,INVESTIGATING,SUSPECTED} -> REPORTED` edge.
+    Generating a report no longer takes it (ADR-035), and nothing else in
+    the application calls this. REPORTED stays a terminal status for rows
+    written before that.
     """
     finding = get_finding(session, finding_id)
     assert_valid_transition(finding.status, models.FindingStatus.REPORTED)

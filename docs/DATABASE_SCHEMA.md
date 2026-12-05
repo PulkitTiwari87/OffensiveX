@@ -2,6 +2,8 @@
 
 Source: live introspection of the dev database (PostgreSQL 16, `offensivex` on `localhost:5433`) on 2026-10-17 and `backend/src/offensivex/db/models.py`. Alembic head: `0006_scope_rule_ports` (chain `0001_baseline → 0002_domain_model → 0003_report_content → 0004_auth_and_audit → 0005_target_entry_point → 0006_scope_rule_ports`). Other databases on the server: `offensivex_test` (pytest), `offensivex_audit` (unrelated to this audit's runs).
 
+**Dated 2026-10-17.** Not reflected below: migrations `0007_cloud_scope`, `0008_cve_snapshot` (`cve_snapshots`, `cve_records`, `cve_product_ranges`) and `0009_exploit_data` (`exploit_snapshots`, `kev_entries`, `epss_scores`). The head is now `0009`.
+
 ## Tables (17 + `alembic_version`)
 
 | Table | Columns |
@@ -49,7 +51,7 @@ erDiagram
   users ||--o{ audit_log : acts
 ```
 
-State machines (`db/transitions.py`): Authorization, Assessment, Finding (`discovered → suspected → investigating → confirmed/rejected → reported`), AgentRun, ToolExecution.
+State machines (`db/transitions.py`): Authorization, Assessment, Finding (`discovered → suspected → investigating → confirmed/rejected → reported`; nothing sets `reported` since ADR-035), AgentRun, ToolExecution.
 
 ## Observed data (dev DB, before/after this audit)
 

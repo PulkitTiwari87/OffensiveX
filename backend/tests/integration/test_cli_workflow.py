@@ -23,6 +23,7 @@ from offensivex import cli
 from offensivex.agents.runtime import AgentStep
 from offensivex.core.config import Settings
 from offensivex.main import create_app
+from tests.integration.citing import citing
 
 pytestmark = pytest.mark.integration
 
@@ -83,6 +84,7 @@ def _finish(**output: Any) -> AgentStep:
     return AgentStep(action="finish", output=output)
 
 
+@citing
 class LabModel:
     """Plays each agent's role by reading its prompt (no network, no provider)."""
 
@@ -355,3 +357,76 @@ def test_usage_errors_and_unreachable_server(op: Cli) -> None:
     assert op.run("no-such-command")[0] == cli.EXIT_USAGE
     assert op.run("--help")[0] == 0
     assert cli.main(["--api-url", "http://127.0.0.1:9", "status"]) == cli.EXIT_SERVER
+
+
+def test_scan_runs_the_whole_flow_and_never_opts_in_to_validation(
+    op: Cli, lab: int, tmp_path: Path
+) -> None:
+    admin = _make_user(op, "admin")
+    analyst = _make_user(op, "analyst")
+    op.login(analyst)
+    name = f"lab-{uuid.uuid4().hex[:8]}"
+    op.json("target", "create", "--name", name, "--entry-point", f"http://localhost:{lab}/")
+
+    # No approved scope yet: scan is refused like `assessment create`, nothing runs.
+    _submit(op, name, lab)
+    code, _, err = op.run("scan", name)
+    assert code == cli.EXIT_FAILED and "authorization" in err.lower()
+
+    op.login(admin)
+    op.json("authorization", "approve", name, "1")
+    op.login(analyst)
+    report = tmp_path / "scan.md"
+    code, out, err = op.run("scan", name, "--interval", "0.1", "--report", str(report))
+
+    assert code == cli.EXIT_OK, err + out
+    assert "validation=off" in out and "By severity: 3 medium" in out
+    assert "By status:   3 investigating" in out  # nothing is confirmed without opt-in
+    assert "recon          succeeded" in err
+    assert "\x1b" not in out  # captured output is not a terminal: no color codes
+    assert "X-Frame-Options" in report.read_text(encoding="utf-8")
+
+
+def test_scan_json_is_one_document(op: Cli, lab: int) -> None:
+    admin = _make_user(op, "admin")
+    analyst = _make_user(op, "analyst")
+    op.login(analyst)
+    name = f"lab-{uuid.uuid4().hex[:8]}"
+    op.json("target", "create", "--name", name, "--entry-point", f"http://localhost:{lab}/")
+    _submit(op, name, lab)
+    op.login(admin)
+    op.json("authorization", "approve", name, "1")
+    op.login(analyst)
+
+    document = op.json("scan", name, "--interval", "0.1")
+
+    assert document["assessment"]["status"] == "completed"
+    assert document["assessment"]["validation_enabled"] is False
+    assert len(document["findings"]) == 3 and document["report_id"] is None
+
+
+def test_terminal_control_characters_from_a_target_never_reach_the_terminal(capsys) -> None:
+    cli._table([["high", "evil\x1b[2Jtitle\r"]], ["SEVERITY", "TITLE"])
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\r" not in out and "evil" in out
+
+
+def test_scan_cancels_its_assessment_when_the_run_is_refused(op: Cli, lab: int) -> None:
+    admin = _make_user(op, "admin")
+    analyst = _make_user(op, "analyst")
+    op.login(analyst)
+    name = f"lab-{uuid.uuid4().hex[:8]}"
+    target = op.json(
+        "target", "create", "--name", name, "--entry-point", f"http://localhost:{lab}/"
+    )
+    _submit(op, name, lab)
+    op.login(admin)
+    op.json("authorization", "approve", name, "1")
+    op.login(analyst)
+    op.app.state.llm_provider = None  # the server now refuses to start a run
+
+    code, _, err = op.run("scan", name)
+
+    assert code == cli.EXIT_SERVER and "LLM" in err
+    listed = op.json("assessment", "list", "--limit", "200")
+    assert [a["status"] for a in listed if a["target_id"] == target["id"]] == ["cancelled"]

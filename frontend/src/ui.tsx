@@ -371,6 +371,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  dismissLabel = "Cancel",
   danger,
   busy,
   onConfirm,
@@ -379,6 +380,7 @@ export function ConfirmDialog({
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  dismissLabel?: string;
   danger?: boolean;
   busy?: boolean;
   onConfirm: () => void;
@@ -421,7 +423,7 @@ export function ConfirmDialog({
         <div className="muted">{children}</div>
         <div className="row">
           <button ref={cancelRef} className="secondary" onClick={onCancel} disabled={busy}>
-            Cancel
+            {dismissLabel}
           </button>
           <button className={danger ? "danger solid" : undefined} onClick={onConfirm} disabled={busy}>
             {busy ? "Working…" : confirmLabel}

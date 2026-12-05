@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from offensivex.core.config import Settings
 from offensivex.main import create_app
 
+DEFAULT_DATABASE_URL = "postgresql+psycopg://offensivex:offensivex@localhost:5433/offensivex"
+
 
 def _load_test_database_url() -> None:
     """Integration tests drop and recreate the schema, so they must never share a
@@ -49,6 +51,14 @@ def _no_real_llm_in_tests(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
     monkeypatch.setitem(Settings.model_config, "env_file", None)
 
 
+@pytest.fixture(autouse=True)
+def _artifacts_go_to_a_temporary_folder(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No test writes into a real artifact store."""
+    monkeypatch.setenv("OFFENSIVEX_ARTIFACT_DIR", str(tmp_path_factory.mktemp("artifacts")))
+
+
 @pytest.fixture
 def test_settings() -> Settings:
     """A Settings instance that never touches a real network/database.
@@ -60,7 +70,7 @@ def test_settings() -> Settings:
     return Settings(
         environment="test",
         secret_key="test-secret-key-not-used-for-anything-real",
-        database_url="postgresql+psycopg://offensivex:offensivex@localhost:5433/offensivex",
+        database_url=os.environ.get("OFFENSIVEX_DATABASE_URL", DEFAULT_DATABASE_URL),
         log_level="INFO",
     )
 

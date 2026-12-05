@@ -13,21 +13,25 @@ A thin client over the HTTP API. Every command except `admin` calls the same aut
 
 | Command | Purpose |
 |---|---|
+| `scan T [--mode] [--validate] [--report FILE] [--timeout]` | the whole flow for an authorized target: create an assessment, run it, wait, list findings by risk, optionally write a report (`.json` or Markdown). Same API calls as the separate commands; **validation stays off unless `--validate` is given** |
 | `status` | API health/readiness; when logged in, environment, LLM provider/model (never the key), private-target and self-approval switches |
 | `login [--username] [--password-stdin]` / `logout` / `whoami` | session handling |
 | `admin create-user --username U --role viewer\|analyst\|admin [--password-stdin]`, `admin set-password` | local account setup |
 | `target create --name N --type T [--entry-point URL] [--exposure] [--criticality]`, `target list`, `target show T` | targets (by name or id) |
-| `authorization submit T --include TYPE:PATTERN[@PORTS] [--exclude ...] --attestation TEXT [--valid-days N]`, `authorization list T`, `authorization approve\|reject T VERSION` | scope. `domain:localhost@8000-8100`; an include without `@PORTS` covers 80/443 only, an exclude without it covers all ports |
+| `authorization submit T --include TYPE:PATTERN[@PORTS] [--exclude ...] --attestation TEXT [--valid-days N]`, `authorization list T`, `authorization approve\|reject T VERSION` | scope. `domain:localhost@8000-8100`; an include without `@PORTS` covers 80/443 only, an exclude without it covers all ports. AWS account targets: `aws_account:123456789012@eu-west-1,us-east-1` (after `@` come regions) |
 | `assessment create T [--mode quick\|standard\|deep] [--validate]`, `assessment run ID [--wait]`, `assessment show ID`, `assessment list`, `assessment cancel ID` | assessments; `show` lists agent runs and failure reasons |
 | `finding list [--assessment ID --status S --severity S]`, `finding show ID`, `finding override ID confirmed\|rejected [--reason]` | findings with evidence, severity, risk |
 | `report generate ID [--format json\|markdown\|both] [-o FILE]`, `report list ID`, `report get ID [--format] [-o FILE]` | reports |
+| `report export ASSESSMENT_ID --format sarif\|cyclonedx\|defectdojo\|bloodhound [-o FILE]` | local file for another tool; nothing is sent anywhere |
 | `audit list [--action]` | audit log (admin) |
 
 Global options: `--api-url` (env `OFFENSIVEX_API_URL`, default `http://127.0.0.1:8000`), `--json` for machine-readable output. `OFFENSIVEX_CLI_HOME` moves the session directory.
 
+Output is colored only when stdout is a terminal, never with `--json`, and never when `NO_COLOR` is set. Control characters in target-derived text (titles, evidence, errors) are replaced with spaces before printing, so a hostile target cannot rewrite the operator's screen.
+
 ## Exit codes
 
-`0` ok · `1` request rejected / operation failed · `2` usage error · `3` not logged in or bad credentials · `4` permission denied (including self-approval) · `5` not found · `6` server unreachable or server error (including "no LLM configured") · `7` `assessment run --wait` finished in a state other than `completed`.
+`0` ok · `1` request rejected / operation failed · `2` usage error · `3` not logged in or bad credentials · `4` permission denied (including self-approval) · `5` not found · `6` server unreachable or server error (including "no LLM configured") · `7` `assessment run --wait` or `scan` finished in a state other than `completed`.
 
 ## Secrets
 
@@ -41,4 +45,4 @@ Passwords come from a hidden prompt or `--password-stdin`, never an argument. Af
 
 ## Not built
 
-`scan`/`view` shortcuts and SARIF/PDF reports from the original plan; user management commands (use the API or `admin`); shell completion.
+A `view` shortcut and PDF reports from the original plan; user management commands (use the API or `admin`); shell completion.

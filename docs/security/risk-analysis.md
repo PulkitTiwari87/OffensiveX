@@ -26,7 +26,42 @@ Severity, exploitability (is this finding class known to be reliably exploitable
 
 Risk scoring is **not** an LLM call. It is a transparent, versioned, reproducible formula over the factors above — the same design decision the project made before the agent pivot (the original ADR-019 in [../Decision.md](../Decision.md)) and one the pivot does not change: an agent can *investigate* a finding, but only the deterministic Risk Agent *scores* it. This is what lets every score in a report be explained and recomputed from its breakdown, and is why the Risk Agent in [../agents/risk-agent.md](../agents/risk-agent.md) has no LLM/tool access at all.
 
-## `risk_model_v1` (finalized, Phase 13)
+## `risk_model_v2` (current, ADR-030)
+
+Scores are stored with `Finding.risk_model_version = "risk_model_v2"`. Findings scored earlier keep their `risk_model_v1` tag and score until they are scored again.
+
+```
+v1_expression  = base * confidence_factor * ((criticality_factor + exposure_factor) / 2) * graph_factor
+exploit_factor = 1.5                           if the finding's CVE is in the imported CISA KEV list
+                 1 + 0.5 * epss_probability    else, if an imported FIRST EPSS score exists for it
+                 1.0                           otherwise (no CVE, or no data)
+
+risk_score = clamp(v1_expression * exploit_factor, 0, 10)
+```
+
+The terms of `v1_expression`, the unknown-input defaults for them and the risk bands are those of the `risk_model_v1` section below and are unchanged. A finding without a CVE scores exactly as it did under v1. This is a deterministic formula, not a model estimate ([../roadmap/ml-integration-contract.md](../roadmap/ml-integration-contract.md) section 2).
+
+**Monotonic:** the factor is never below 1.0, rises with the EPSS probability, and a KEV listing (1.5) is at least as large as any EPSS value gives.
+
+**Breakdown fields added:** `kev` (`true`, `false` or `"unknown"`), `epss` (the probability, or `null`), `exploit_factor`, `kev_snapshot` and `epss_snapshot` (SHA-256 and import time; for EPSS also score date and model version; `null` when not consulted or not imported).
+
+**What the values mean:**
+* `kev = false` means only that the imported list does not name the CVE. It never means the CVE is not exploited.
+* `kev = "unknown"` means the finding has no CVE or no list was imported.
+* A factor of 1.0 for lack of data is flagged in `unknowns_defaulted`; a missing KEV list is flagged even when an EPSS score is used. Nothing is guessed.
+* An EPSS probability is FIRST's estimate about exploitation activity in general, not about this target.
+
+**Importing the data** (operator, offline):
+
+```
+python -m offensivex.admin import-exploit-data --kev FILE.csv --epss FILE.csv[.gz]
+```
+
+Either option may be given alone and replaces only its own snapshot. All files are validated before the database is touched, so a bad file imports nothing; the swap is one transaction with an audit row per source. The KEV CSV needs a `cveID` column. The EPSS CSV starts with `#model_version:...,score_date:...`, then `cve,epss,percentile`. Files are size-capped (50 MiB, 200 MiB decompressed); malformed or repeated CVE ids, values outside 0..1 and empty files are refused. No network call is made. Importing does not re-score existing findings.
+
+**Attribution** (shown in reports): EPSS is provided by [FIRST](https://www.first.org/epss/), whose usage terms ask for attribution; KEV is the Known Exploited Vulnerabilities catalog from CISA.
+
+## `risk_model_v1` (finalized, Phase 13; superseded by v2)
 
 Per ADR-019: "a project-defined, transparent, weighted heuristic... explicitly not scientifically validated." The formula below is that heuristic, fixed now that the Risk Agent is actually built (`backend/src/offensivex/risk/engine.py`). It is deliberately simple and only uses inputs the data model can currently supply — see "Factors deferred to a later version" below for what is honestly not yet included, rather than faked.
 
@@ -57,4 +92,4 @@ risk_score = clamp(base * confidence_factor * ((criticality_factor + exposure_fa
 
 ### Factors deferred to a later version, not yet included
 
-Per the "Factors the risk engine combines" list above, this repository's data model cannot yet honestly supply: **exploitability** (no exploit-prediction/KEV data source exists), **blast radius / downstream impact beyond one hop** (the attack graph's bounded search, Phase 12, only has one curated rule so far — no multi-hop real chains exist to measure blast radius over), and **sensitive-data exposure** (no asset ever carries a "holds sensitive data" flag in the current schema). Each is added to the formula only when the data to compute it honestly exists — guessing a value for an unmeasured factor would be exactly the kind of overclaiming Guardrail.md §3 forbids, worse than simply not including the factor yet.
+Per the "Factors the risk engine combines" list above, this repository's data model cannot yet honestly supply: **blast radius / downstream impact beyond one hop** (the attack graph's bounded search, Phase 12, only has one curated rule so far — no multi-hop real chains exist to measure blast radius over), and **sensitive-data exposure** (no asset ever carries a "holds sensitive data" flag in the current schema). Each is added to the formula only when the data to compute it honestly exists — guessing a value for an unmeasured factor would be exactly the kind of overclaiming Guardrail.md §3 forbids, worse than simply not including the factor yet.

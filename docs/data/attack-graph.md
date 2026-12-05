@@ -45,6 +45,15 @@ Each edge also carries: `cause` (the specific `Finding` or relationship observat
 
 A path's evidence level is the weakest edge on it. **This is the same evidence-level model from the original (pre-agent) attack-graph design (ADR-011), unchanged by the pivot** — the pivot changes *who builds the graph* (an engine the orchestrator schedules as part of the agent pipeline, rather than a standalone step) and *how central it is to the product story* (now the stated core differentiator), not the honesty model underneath it.
 
+## Rules built today (`rules_version` `v2`)
+
+| Rule | Matches | Confidence floor | Leads to |
+|---|---|---|---|
+| header | `affected_component` is `X-Frame-Options` | 0.8 | `clickjacking_assisted_action` |
+| CVE | `source = cve_version_match`; well-formed CVSS 3.0/3.1 vector with `AV:N`, `PR:N`, `UI:N` and C or I not `N`; CWE in the list below | 0.3 | CWE-77/78/94/502 `code_execution`; CWE-89 `data_access`; CWE-22 `file_access`; CWE-287/306 `authentication_bypass`; CWE-918 `internal_request` |
+
+All edges are `EXPLOITS`, one hop from `unauthenticated_access`; no chains are derived. `CONFIRMED` gives `verified`; `SUSPECTED`/`INVESTIGATING` at or above the floor gives `potential`; otherwise no edge. A rebuild removes finding-caused edges that no longer qualify. Cookie, TLS and CORS findings have no rule. The CVE rules were tested with synthetic data only.
+
 ## What the graph answers
 
 > "If an attacker compromises this component, what can they reach next?"

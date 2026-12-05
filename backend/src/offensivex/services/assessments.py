@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from offensivex.core.errors import NotFoundError, OffensiveXError
 from offensivex.db import models
 from offensivex.db.transitions import assert_valid_transition
-from offensivex.services import orchestrator, targets
+from offensivex.services import code_run, orchestrator, targets
 
 
 class ScopeNotAuthorizedError(OffensiveXError):
@@ -32,10 +32,15 @@ def create_assessment(
     target_id: object,
     scan_mode: models.ScanMode = models.ScanMode.STANDARD,
     validation_enabled: bool = False,
+    source_root: str | None = None,
+    allow_image_scans: bool = False,
 ) -> models.Assessment:
     """docs/roadmap/implementation-blueprint.md section 5's USER ->
     ASSESSMENT flow, exactly: "Target has no approved/unexpired
     authorization -> 422, nothing created."
+
+    For a source tree or image target the operator switch must be on, and the
+    source root the approved one (ADR-033), or nothing is created either.
     """
     target = targets.get_target(session, target_id)
     authorization = targets.get_current_approved_authorization(session, target.id)
@@ -44,6 +49,14 @@ def create_assessment(
             f"Target {target.name!r} has no currently approved, unexpired authorization. "
             "Submit and approve an authorization before creating an assessment."
         )
+
+    if reason := code_run.switched_off_reason(
+        target.type,
+        source_root=source_root,
+        allow_image_scans=allow_image_scans,
+        approved_root=authorization.source_root,
+    ):
+        raise ScopeNotAuthorizedError(reason)
 
     if target.entry_point:
         # Authoritative re-check against the approved, stored rules (the same
@@ -115,7 +128,7 @@ def assert_runnable(assessment: models.Assessment) -> None:
             f"Assessment is {assessment.status.value!r}; only a newly created (running) "
             "assessment can be started."
         )
-    if any(r.status is not models.AgentRunStatus.QUEUED for r in assessment.agent_runs):
+    if any(r.status is not models.AgentRunStatus.QUEUED for r in assessment.stage_runs):
         raise AssessmentNotRunnableError("This assessment has already been started.")
 
 

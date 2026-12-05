@@ -71,6 +71,8 @@ class ScopeRuleRequest(BaseModel):
     # "80,443,8000-8100". Omitted: an include rule covers ports 80/443 only and an
     # exclude rule covers every port (docs/security/network-safety.md, ADR-024).
     ports: str | None = Field(default=None, min_length=1, max_length=200)
+    # `aws_account` rules only (ADR-028): "eu-west-1,us-east-1".
+    regions: str | None = Field(default=None, min_length=1, max_length=300)
 
 
 class AuthorizationSubmitRequest(BaseModel):
@@ -85,6 +87,7 @@ class ScopeRuleResponse(BaseModel):
     pattern: str
     is_exclusion: bool
     ports: str | None = None
+    regions: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -99,6 +102,8 @@ class AuthorizationResponse(BaseModel):
     attestation: str | None = None
     submitted_by_id: UUID | None = None
     decided_by_id: UUID | None = None
+    # `source_tree` targets: the server folder an approval is for (ADR-033).
+    source_root: str | None = None
     scope_rules: list[ScopeRuleResponse] = []
 
     model_config = {"from_attributes": True}
@@ -187,6 +192,7 @@ def submit_authorization(
                 pattern=r.pattern,
                 is_exclusion=r.is_exclusion,
                 ports=r.ports,
+                regions=r.regions,
             )
             for r in body.scope_rules
         ],
@@ -195,6 +201,8 @@ def submit_authorization(
         valid_until=body.valid_until,
         allow_private_targets=settings.allow_private_targets,
         submitted_by=actor,
+        source_root=settings.source_root,
+        allow_image_scans=settings.allow_image_scans,
     )
     audit.record(
         session,
@@ -232,6 +240,7 @@ def approve_authorization(
             version=version,
             approver=actor,
             allow_self_approval=settings.allow_self_approval,
+            source_root=settings.source_root,
         )
     except targets_service.SelfApprovalNotAllowedError:
         # The request transaction is about to roll back; the refusal must not.

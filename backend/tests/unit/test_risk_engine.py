@@ -1,4 +1,4 @@
-"""Unit tests for risk_model_v1's arithmetic and monotonicity — the
+"""Unit tests for the risk model's arithmetic and monotonicity — the
 "golden-value tests, monotonicity property tests" ADR-019 names. No real
 database: a MagicMock session stands in for the one query the engine
 makes (attack-graph edges caused by this finding), and plain,
@@ -67,10 +67,10 @@ def test_golden_value_no_graph_edge_default_unknowns() -> None:
     # base=5, confidence=1.0, criticality=exposure=0.5 (defaulted), graph=1.0
     # -> 5 * 1.0 * 0.5 * 1.0 = 2.5
     assert result.score == 2.5
-    assert result.breakdown["model_version"] == "risk_model_v1"
+    assert result.breakdown["model_version"] == "risk_model_v2"
     assert result.breakdown["on_attack_graph"] is False
     assert result.breakdown["risk_band"] == "medium"
-    assert len(result.breakdown["unknowns_defaulted"]) == 3  # criticality, exposure, graph
+    assert len(result.breakdown["unknowns_defaulted"]) == 4  # criticality, exposure, graph, exploit
 
 
 def test_higher_severity_never_decreases_score() -> None:
@@ -153,4 +153,7 @@ def test_known_asset_level_is_not_flagged_as_an_unknown() -> None:
         asset_criticality=models.ImpactLevel.HIGH, asset_exposure=models.ImpactLevel.HIGH
     )
     result = compute_risk(_session_with_edges([_mock_edge(models.EvidenceLevel.VERIFIED)]), finding)
-    assert result.breakdown["unknowns_defaulted"] == []
+    # No CVE, so exploit data is the one unknown (ADR-030).
+    assert result.breakdown["unknowns_defaulted"] == [
+        "exploit data (neutral: exploit_factor = 1.0)"
+    ]

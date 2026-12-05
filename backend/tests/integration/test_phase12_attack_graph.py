@@ -211,3 +211,157 @@ def test_well_evidenced_suspected_finding_produces_potential_edge(session: Sessi
     edges = build_attack_graph(session, assessment)
     assert len(edges) == 1
     assert edges[0].evidence_level is models.EvidenceLevel.POTENTIAL
+
+
+def test_a_finding_that_stops_qualifying_keeps_no_edge_or_path(session: Session) -> None:
+    assessment = _make_assessment(session)
+    asset = get_or_create_asset(
+        session,
+        assessment_id=assessment.id,
+        asset_type=models.AssetType.SERVICE,
+        canonical_key="http://localhost:1",
+        attributes={},
+    )
+    finding, _ = get_or_create_finding(
+        session,
+        assessment_id=assessment.id,
+        asset_id=asset.id,
+        title="synthetic",
+        severity=models.FindingSeverity.CRITICAL,
+        confidence=0.5,
+        source="cve_version_match",
+        affected_component="CVE-2099-0001 (nginx 1.18.0)",
+    )
+    finding.cwe = "CWE-94"
+    finding.cvss_vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    finding.status = models.FindingStatus.SUSPECTED
+    session.flush()
+
+    (edge,) = build_attack_graph(session, assessment)
+    assert edge.evidence_level is models.EvidenceLevel.POTENTIAL
+    assert edge.rule_id == "cve-network-unauth-code-execution-v1"
+    (path,) = find_attack_paths(session, assessment)
+    assert path.rules_version == "v2"
+    assert [e.id for e in build_attack_graph(session, assessment)] == [edge.id]
+
+    # A changed CWE moves the edge: the old one must not survive.
+    finding.cwe = "CWE-89"
+    session.flush()
+    (moved,) = build_attack_graph(session, assessment)
+    assert moved.rule_id == "cve-network-unauth-data-access-v1"
+    assert [e.id for e in _edges_caused_by(session, finding)] == [moved.id]
+
+    finding.status = models.FindingStatus.REJECTED
+    session.flush()
+    assert build_attack_graph(session, assessment) == []
+    assert _edges_caused_by(session, finding) == []
+    assert find_attack_paths(session, assessment) == []
+
+
+def _edges_caused_by(session: Session, finding: models.Finding) -> list[models.AttackEdge]:
+    return session.query(models.AttackEdge).filter_by(cause_id=finding.id).all()
+
+
+def test_attack_paths_api_returns_the_ordered_hops(session: Session) -> None:
+    """Synthetic two-hop chain: the engine derives one-hop edges only, so the
+    second edge is stored by hand."""
+    assessment = _make_assessment(session)
+    # Stored already redacted; the API must return it unchanged.
+    key = "http://localhost:1/?token=REDACTED"
+    asset = get_or_create_asset(
+        session,
+        assessment_id=assessment.id,
+        asset_type=models.AssetType.ENDPOINT,
+        canonical_key=key,
+        attributes={},
+    )
+    finding, _ = get_or_create_finding(
+        session,
+        assessment_id=assessment.id,
+        asset_id=asset.id,
+        title="synthetic",
+        severity=models.FindingSeverity.MEDIUM,
+        confidence=1.0,
+        source="security_header_scan",
+        affected_component="X-Frame-Options",
+    )
+    finding.status = models.FindingStatus.CONFIRMED
+    session.flush()
+    (first,) = build_attack_graph(session, assessment)
+    other = get_or_create_asset(
+        session,
+        assessment_id=assessment.id,
+        asset_type=models.AssetType.SERVICE,
+        canonical_key="http://localhost:2",
+        attributes={},
+    )
+    node = models.AttackNode(
+        assessment_id=assessment.id, asset_id=other.id, access_level="data_access"
+    )
+    session.add(node)
+    session.flush()
+    second = models.AttackEdge(
+        src_node_id=first.dst_node_id,
+        dst_node_id=node.id,
+        relationship_type=models.AttackRelationship.EXPLOITS,
+        cause_type=models.AttackEdgeCauseType.RELATIONSHIP,
+        cause_id=uuid.uuid4(),  # not a finding, so never reported as one
+        rule_id=None,
+        evidence_level=models.EvidenceLevel.INFERRED,
+    )
+    session.add(second)
+    session.flush()
+    find_attack_paths(session, assessment)
+    session.commit()
+
+    client = authenticated_client(
+        Settings(
+            environment="test",
+            secret_key="test-secret-key-not-used-for-anything-real",
+            database_url=session.get_bind().engine.url.render_as_string(hide_password=False),
+        )
+    )
+    url = f"/api/v1/assessments/{assessment.id}/attack-paths"
+    paths = {len(p["edge_ids"]): p for p in client.get(url).json()}
+    entry = {
+        "node_id": str(first.src_node_id),
+        "asset": key,
+        "access_level": "unauthenticated_access",
+    }
+    middle = {
+        "node_id": str(first.dst_node_id),
+        "asset": key,
+        "access_level": "clickjacking_assisted_action",
+    }
+    end = {"node_id": str(node.id), "asset": "http://localhost:2", "access_level": "data_access"}
+    hop_one = {
+        "edge_id": str(first.id),
+        "source": entry,
+        "destination": middle,
+        "relationship": "exploits",
+        "evidence_level": "verified",
+        "rule_id": "missing-x-frame-options-clickjacking-v1",
+        "finding_id": str(finding.id),
+        "mitre_attack": [],
+    }
+    hop_two = {
+        "edge_id": str(second.id),
+        "source": middle,
+        "destination": end,
+        "relationship": "exploits",
+        "evidence_level": "inferred",
+        "rule_id": None,
+        "finding_id": None,
+        "mitre_attack": [],
+    }
+    assert paths[1]["hops"] == [hop_one]
+    assert paths[2]["hops"] == [hop_one, hop_two]
+    assert paths[2]["evidence_level"] == "inferred"
+    assert paths[2]["entry_node_id"] == entry["node_id"]
+    assert paths[2]["target_node_id"] == end["node_id"]
+
+    # A path whose edge is gone is still listed; the missing hop is not invented.
+    session.delete(session.get(models.AttackEdge, second.id))
+    session.commit()
+    after = {len(p["edge_ids"]): p for p in client.get(url).json()}
+    assert after[2]["hops"] == [hop_one]

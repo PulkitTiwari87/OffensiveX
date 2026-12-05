@@ -10,6 +10,7 @@ asks the server to run the normal orchestrator -> agents -> Tool Registry path.
     offensivex status
     offensivex admin create-user --username alice --role admin   # local DB, first admin
     offensivex login --username alice
+    offensivex scan lab --report report.md        # create, run, list findings, report
     offensivex target create --name lab --type web --entry-point http://localhost:8080/
     offensivex authorization submit lab --include domain:localhost@8080 \\
         --attestation "I own this lab" --valid-days 7
@@ -32,6 +33,7 @@ server error · 7 assessment finished but not fully completed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import json
 import os
@@ -39,6 +41,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from http.cookies import SimpleCookie
@@ -57,6 +60,15 @@ EXIT_NOT_FOUND = 5
 EXIT_SERVER = 6
 EXIT_RUN_ERRORS = 7
 _TERMINAL = {"completed", "completed_with_errors", "failed", "cancelled"}
+_SEVERITIES = ("critical", "high", "medium", "low", "info")
+_FINDING_STATUSES = (
+    "confirmed",
+    "investigating",
+    "suspected",
+    "discovered",
+    "rejected",
+    "reported",
+)
 
 
 class CliError(Exception):
@@ -192,6 +204,63 @@ def _error_for(response: httpx.Response, *, public: bool) -> CliError:
 # --------------------------------------------------------------------------- output helpers
 
 
+_COLORS = {
+    "critical": "1;31",
+    "high": "31",
+    "medium": "33",
+    "low": "36",
+    "info": "2",
+    "confirmed": "31",
+    "failed": "31",
+    "denied": "31",
+    "investigating": "33",
+    "suspected": "33",
+    "completed_with_errors": "33",
+    "pending": "33",
+    "running": "36",
+    "completed": "32",
+    "succeeded": "32",
+    "success": "32",
+    "approved": "32",
+    "ok": "32",
+    "rejected": "2",
+    "cancelled": "2",
+}
+_color = False
+
+
+def _enable_color(*, json_output: bool) -> bool:
+    """Color only for a person at a terminal (https://no-color.org is honoured)."""
+    if json_output or "NO_COLOR" in os.environ or not sys.stdout.isatty():
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # stdout
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        # 0x0004: ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
+    return True
+
+
+def _clean(text: str) -> str:
+    """Titles, evidence and errors can quote the target: no control characters
+    reach the terminal, where they could rewrite what the operator sees."""
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def _paint(text: str, value: str | None = None) -> str:
+    code = _COLORS.get(value if value is not None else text.strip())
+    return f"\033[{code}m{text}\033[0m" if _color and code else text
+
+
+def _bold(text: str) -> str:
+    return f"\033[1m{text}\033[0m" if _color else text
+
+
 def _out(args: argparse.Namespace, data: Any, human: Callable[[], object]) -> None:
     if args.json:
         print(json.dumps(data, indent=2, default=str))
@@ -203,10 +272,16 @@ def _table(rows: list[list[str]], headers: list[str]) -> None:
     if not rows:
         print("(none)")
         return
+    rows = [[_clean(c) for c in row] for row in rows]
     widths = [max(len(h), *(len(r[i]) for r in rows)) for i, h in enumerate(headers)]
-    print("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)))
+    print(_bold("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)).rstrip()))
+    painted = {"SEVERITY", "STATUS", "OUTCOME"}
     for row in rows:
-        print("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)))
+        cells = [
+            _paint(c.ljust(w), c) if h in painted else c.ljust(w)
+            for c, w, h in zip(row, widths, headers, strict=True)
+        ]
+        print("  ".join(cells).rstrip())
 
 
 def _ts(value: str | None) -> str:
@@ -239,7 +314,9 @@ def _resolve_target(api: Api, ref: str) -> dict[str, Any]:
 
 def _parse_rule(text: str, *, exclusion: bool) -> dict[str, Any]:
     """`TYPE:PATTERN[@PORTS]`, e.g. `domain:localhost@8000-8100`, `cidr:10.0.0.0/24@443`."""
-    spec, _, ports = text.rpartition("@") if "@" in text else (text, "", "")
+    # The "@" in an image reference is part of its digest, not a port list.
+    split = "@" in text and not text.startswith("container_image:")
+    spec, _, ports = text.rpartition("@") if split else (text, "", "")
     rule_type, sep, pattern = spec.partition(":")
     if not sep or not rule_type or not pattern:
         raise CliError(
@@ -249,7 +326,8 @@ def _parse_rule(text: str, *, exclusion: bool) -> dict[str, Any]:
         )
     rule: dict[str, Any] = {"rule_type": rule_type, "pattern": pattern, "is_exclusion": exclusion}
     if ports:
-        rule["ports"] = ports
+        # After "@": regions for an AWS account rule, ports for the others.
+        rule["regions" if rule_type == "aws_account" else "ports"] = ports
     return rule
 
 
@@ -285,8 +363,8 @@ def cmd_status(api: Api, args: argparse.Namespace) -> int:
 
     def human() -> None:
         print(f"API:        {api.api_url}")
-        print(f"Health:     {health.get('status')}")
-        print(f"Database:   {ready.get('status')}")
+        print(f"Health:     {_paint(str(health.get('status')))}")
+        print(f"Database:   {_paint(str(ready.get('status')))}")
         if not api.session:
             print("Login:      not logged in (run `offensivex login` for configuration details)")
             return
@@ -427,12 +505,19 @@ def _print_authorizations(auths: list[dict[str, Any]]) -> None:
             f"  v{auth['version']}  {auth['status']:<9} valid {_ts(auth['valid_from'])} -> "
             f"{_ts(auth['valid_until'])}"
         )
+        if root := auth.get("source_root"):
+            print(f"      source root: {root}")
         for rule in auth.get("scope_rules", []):
             kind = "EXCLUDE" if rule["is_exclusion"] else "include"
             ports = rule.get("ports") or (
                 "all ports" if rule["is_exclusion"] else "80,443 (default)"
             )
-            print(f"      {kind:<7} {rule['rule_type']}:{rule['pattern']}  ports: {ports}")
+            limit = f"ports: {ports}"
+            if rule["rule_type"] == "aws_account":
+                limit = f"regions: {rule.get('regions') or 'all'}"
+            elif rule["rule_type"] in ("source_tree", "container_image"):
+                limit = ""
+            print(f"      {kind:<7} {rule['rule_type']}:{rule['pattern']}  {limit}")
 
 
 def cmd_auth_submit(api: Api, args: argparse.Namespace) -> int:
@@ -499,7 +584,7 @@ def cmd_auth_decide(api: Api, args: argparse.Namespace) -> int:
 def _print_assessment(a: dict[str, Any]) -> None:
     print(f"Assessment: {a['id']}")
     print(
-        f"Status:     {a['status']}   Mode: {a['scan_mode']}   "
+        f"Status:     {_paint(a['status'])}   Mode: {a['scan_mode']}   "
         f"Validation: {a['validation_enabled']}"
     )
     print(f"Started:    {_ts(a['started_at'])}   Finished: {_ts(a['finished_at'])}")
@@ -507,9 +592,12 @@ def _print_assessment(a: dict[str, Any]) -> None:
     if runs:
         print("Agent runs:")
         for run in sorted(runs, key=lambda r: r.get("created_at") or ""):
-            print(f"  {run['agent_type']:<14} {run['status']:<10} attempts={run['attempts']}")
+            print(
+                f"  {run['agent_type']:<14} {_paint(run['status'].ljust(10), run['status'])} "
+                f"attempts={run['attempts']}"
+            )
             if run.get("error"):
-                print(f"      error: {run['error']}")
+                print(f"      error: {_clean(run['error'])}")
 
 
 def cmd_assessment_create(api: Api, args: argparse.Namespace) -> int:
@@ -535,18 +623,22 @@ def cmd_assessment_create(api: Api, args: argparse.Namespace) -> int:
 
 
 def _watch(api: Api, assessment_id: str, args: argparse.Namespace) -> dict[str, Any]:
+    """Poll until the run ends, printing one line (to stderr) per stage change."""
     deadline = time.monotonic() + args.timeout
-    last = ""
+    seen: dict[str, str] = {}
     while True:
         a: dict[str, Any] = api.request("GET", f"/api/v1/assessments/{assessment_id}")
-        line = (
-            a["status"]
-            + " "
-            + ",".join(f"{r['agent_type']}:{r['status']}" for r in a.get("agent_runs", []))
-        )
-        if line != last and not args.json:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] {line}", file=sys.stderr)
-            last = line
+        runs = sorted(a.get("agent_runs", []), key=lambda r: r.get("created_at") or "")
+        for i, run in enumerate(runs):
+            key = str(run.get("id") or i)
+            if seen.get(key) == run["status"] or args.json:
+                continue
+            seen[key] = run["status"]
+            print(
+                f"[{datetime.now().strftime('%H:%M:%S')}] {run['agent_type']:<14} {run['status']}",
+                file=sys.stderr,
+                flush=True,
+            )
         if a["status"] in _TERMINAL:
             return a
         if time.monotonic() > deadline:
@@ -614,6 +706,79 @@ def cmd_assessment_cancel(api: Api, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _summary(findings: list[dict[str, Any]], key: str, order: list[str]) -> str:
+    counts = Counter(f[key] for f in findings)
+    return ", ".join(_paint(f"{counts[v]} {v}", v) for v in order if counts[v])
+
+
+def cmd_scan(api: Api, args: argparse.Namespace) -> int:
+    """Create an assessment, run it, wait, and show what it found. It composes the
+    same API calls as the separate commands; validation stays opt-in."""
+    target = _resolve_target(api, args.target)
+    created = api.request(
+        "POST",
+        "/api/v1/assessments",
+        json_body={
+            "target_id": target["id"],
+            "scan_mode": args.mode,
+            "validation_enabled": args.validate,
+        },
+    )
+    assessment_id = created["id"]
+    if not args.json:
+        print(
+            f"Scanning {_bold(_clean(target['name']))}  "
+            f"{_clean(target.get('entry_point') or '')}\n"
+            f"Assessment {assessment_id}  mode={args.mode}  "
+            f"validation={'on' if args.validate else 'off'}",
+            flush=True,
+        )
+    try:
+        api.request("POST", f"/api/v1/assessments/{assessment_id}/run")
+    except CliError:
+        # Do not leave the assessment we just made "running" with nothing to run it.
+        with contextlib.suppress(CliError):
+            api.request("POST", f"/api/v1/assessments/{assessment_id}/cancel")
+        raise
+    final = _watch(api, assessment_id, args)
+    findings = api.request("GET", f"/api/v1/assessments/{assessment_id}/findings")
+    findings = sorted(findings, key=lambda f: -(f["risk_score"] or 0))
+    report: dict[str, Any] | None = None
+    if args.report:
+        fmt = "json" if args.report.endswith(".json") else "markdown"
+        report = api.request(
+            "POST", f"/api/v1/assessments/{assessment_id}/reports", json_body={"formats": [fmt]}
+        )
+        _write_report(report, fmt, args.report)
+
+    def human() -> None:
+        print(f"\n{_bold('Result:')} {_paint(final['status'])}")
+        for run in final.get("agent_runs", []):
+            if run.get("error"):
+                print(f"  {run['agent_type']} failed: {_clean(run['error'])}")
+        if findings:
+            print()
+            _finding_table(findings)
+            print(f"\nBy severity: {_summary(findings, 'severity', list(_SEVERITIES))}")
+            print(f"By status:   {_summary(findings, 'status', list(_FINDING_STATUSES))}")
+        else:
+            print("No findings were recorded. That does not mean the target is safe.")
+        steps = ["offensivex finding show <id>"] if findings else []
+        if not args.report:
+            steps.append(
+                f"offensivex report generate {assessment_id} -o report.md --format markdown"
+            )
+        if steps:
+            print("\nNext: " + "\n      ".join(steps))
+
+    _out(
+        args,
+        {"assessment": final, "findings": findings, "report_id": (report or {}).get("id")},
+        human,
+    )
+    return EXIT_OK if final["status"] == "completed" else EXIT_RUN_ERRORS
+
+
 # findings
 
 
@@ -628,24 +793,24 @@ def cmd_finding_list(api: Api, args: argparse.Namespace) -> int:
             "limit": args.limit,
         },
     )
-    _out(
-        args,
-        findings,
-        lambda: _table(
-            [
-                [
-                    f["id"],
-                    f["severity"],
-                    f["status"],
-                    "-" if f["risk_score"] is None else f"{f['risk_score']:.1f}",
-                    f["title"][:60],
-                ]
-                for f in findings
-            ],
-            ["ID", "SEVERITY", "STATUS", "RISK", "TITLE"],
-        ),
-    )
+    _out(args, findings, lambda: _finding_table(findings))
     return EXIT_OK
+
+
+def _finding_table(findings: list[dict[str, Any]]) -> None:
+    _table(
+        [
+            [
+                f["id"],
+                f["severity"],
+                f["status"],
+                "-" if f["risk_score"] is None else f"{f['risk_score']:.1f}",
+                f["title"][:60],
+            ]
+            for f in findings
+        ],
+        ["ID", "SEVERITY", "STATUS", "RISK", "TITLE"],
+    )
 
 
 def cmd_finding_show(api: Api, args: argparse.Namespace) -> int:
@@ -653,19 +818,25 @@ def cmd_finding_show(api: Api, args: argparse.Namespace) -> int:
 
     def human() -> None:
         print(f"Finding:    {f['id']}")
-        print(f"Title:      {f['title']}")
+        print(f"Title:      {_clean(f['title'])}")
         print(
-            f"Severity:   {f['severity']}   Confidence: {f['confidence']:.2f}   "
-            f"Status: {f['status']}"
+            f"Severity:   {_paint(f['severity'])}   Confidence: {f['confidence']:.2f}   "
+            f"Status: {_paint(f['status'])}"
         )
-        print(f"Source:     {f['source']}   Component: {f['affected_component'] or '-'}")
-        print(f"Asset:      {f.get('asset_identifier') or f['asset_id']}")
+        print(f"Source:     {f['source']}   Component: {_clean(f['affected_component'] or '-')}")
+        print(f"Asset:      {_clean(f.get('asset_identifier') or f['asset_id'])}")
         risk = f["risk_score"]
         band = (f.get("risk_breakdown") or {}).get("risk_band")
         print(f"Risk:       {'not scored' if risk is None else f'{risk:.2f} ({band})'}")
         print(f"Seen:       {_ts(f['first_seen'])} -> {_ts(f['last_seen'])}")
+        if f.get("cve"):
+            score = f.get("cvss_score")
+            print(f"CVE:        {f['cve']}   CWE: {f.get('cwe') or '-'}")
+            print(f"CVSS:       {'-' if score is None else score}   {f.get('cvss_vector') or ''}")
+        if f.get("caveat"):
+            print(f"Caveat:     {f['caveat']}")
         if f.get("description"):
-            print(f"\n{f['description']}")
+            print(f"\n{_clean(f['description'])}")
         print(f"\nEvidence ({len(f['evidence'])}):")
         for ev in f["evidence"]:
             print(
@@ -673,7 +844,7 @@ def cmd_finding_show(api: Api, args: argparse.Namespace) -> int:
                 f"(tool execution {ev['tool_execution_id']})"
             )
             for line in ev["excerpt"].splitlines()[:12]:
-                print(f"      {line}")
+                print(f"      {_clean(line)}")
 
     _out(args, f, human)
     return EXIT_OK
@@ -748,6 +919,25 @@ def cmd_report_get(api: Api, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_report_export(api: Api, args: argparse.Namespace) -> int:
+    document = api.request("GET", f"/api/v1/assessments/{args.assessment}/exports/{args.format}")
+    content = json.dumps(document, indent=2)
+    if args.output:
+        try:
+            Path(args.output).write_text(content, encoding="utf-8")
+        except OSError as exc:
+            reason = exc.strerror or type(exc).__name__
+            raise CliError(f"Cannot write {args.output}: {reason}", EXIT_FAILED) from exc
+    else:
+        print(content)
+    print(
+        "caveat: unconfirmed entries are leads, and no result in this file means the "
+        "target is safe.",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
 # audit
 
 
@@ -813,6 +1003,20 @@ def _build_parser() -> argparse.ArgumentParser:
         help="local account management: create-user, set-password (direct DB access, no login)",
     )
 
+    p = leaf(
+        sub,
+        "scan",
+        cmd_scan,
+        "assess an authorized target: create, run, wait and list the findings",
+        "offensivex scan lab --validate --report report.md",
+    )
+    p.add_argument("target", help="target name or id")
+    p.add_argument("--mode", choices=["quick", "standard", "deep"], default="standard")
+    p.add_argument("--validate", action="store_true", help="opt in to the Validation Agent")
+    p.add_argument("--report", metavar="FILE", help="also write a report (.md or .json)")
+    p.add_argument("--timeout", type=float, default=900, help="seconds to wait (default 900)")
+    p.add_argument("--interval", type=float, default=3, help="poll interval in seconds")
+
     target = group("target", "create and inspect targets")
     p = leaf(
         target,
@@ -847,7 +1051,9 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="TYPE:PATTERN[@PORTS]",
         help="in-scope rule, repeatable. TYPE is domain or cidr; PORTS like 8000-8100,443. "
-        "Without @PORTS only ports 80/443 are covered.",
+        "Without @PORTS only ports 80/443 are covered. For an AWS account target: "
+        "aws_account:ACCOUNT_ID@REGIONS (regions are required). For files or a local image: "
+        "source_tree:PATH or container_image:NAME@sha256:DIGEST (no ports, one include).",
     )
     p.add_argument(
         "--exclude",
@@ -921,6 +1127,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("report")
     p.add_argument("--format", choices=["json", "markdown"], default="markdown")
     p.add_argument("--output", "-o")
+    p = leaf(
+        report,
+        "export",
+        cmd_report_export,
+        "export results for another tool (a local file; nothing is sent anywhere)",
+        "offensivex report export <id> --format sarif -o results.sarif",
+    )
+    p.add_argument("assessment")
+    p.add_argument(
+        "--format", required=True, choices=["sarif", "cyclonedx", "defectdojo", "bloodhound"]
+    )
+    p.add_argument("--output", "-o", help="write the file here instead of stdout")
 
     audit = group("audit", "audit log (admin only)")
     p = leaf(audit, "list", cmd_audit_list, "recent audit entries")
@@ -962,6 +1180,8 @@ def main(
         args = parser.parse_args(arguments)
     except SystemExit as exc:
         return EXIT_OK if exc.code in (0, None) else EXIT_USAGE
+    global _color
+    _color = _enable_color(json_output=args.json)
     client = (
         client_factory()
         if client_factory

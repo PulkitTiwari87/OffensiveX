@@ -75,6 +75,52 @@ def test_public_domain_and_cidr_are_allowed() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("rule_type", "pattern", "ports"),
+    [
+        ("path", "/admin", None),
+        ("url", "https://example.com/admin", None),
+        ("mystery", "example.com", None),
+        ("domain", "example.com/admin", None),
+        ("domain", "admin.example.com.", None),
+        ("domain", " admin.example.com", None),
+        ("domain", "*.admin.example.com.", None),
+        ("cidr", "not-a-network", None),
+        ("cidr", "10.0.0.0/33", None),
+    ],
+)
+def test_an_exclusion_that_could_never_match_is_rejected(
+    rule_type: str, pattern: str, ports: str | None
+) -> None:
+    rules = [
+        ScopeRuleInput(rule_type="domain", pattern="example.com"),
+        ScopeRuleInput(rule_type, pattern, is_exclusion=True, ports=ports),
+    ]
+    with pytest.raises(ScopeValidationError, match="cannot be enforced"):
+        validate_scope_rules(rules, allow_private_targets=False)
+
+
+@pytest.mark.parametrize(
+    ("rule_type", "pattern"),
+    [
+        ("domain", "Admin.Example.com"),
+        ("domain", "*.internal.example.com"),
+        ("domain", "203.0.113.9"),
+        ("cidr", "203.0.113.9"),
+        ("cidr", "203.0.113.9/24"),
+        ("cidr", "2001:db8::/32"),
+    ],
+)
+def test_an_enforceable_exclusion_is_accepted(rule_type: str, pattern: str) -> None:
+    validate_scope_rules(
+        [
+            ScopeRuleInput(rule_type="domain", pattern="example.com"),
+            ScopeRuleInput(rule_type, pattern, is_exclusion=True, ports="8080"),
+        ],
+        allow_private_targets=False,
+    )
+
+
 def test_all_exclusion_rules_rejected_for_lacking_an_include() -> None:
     with pytest.raises(ScopeValidationError):
         validate_scope_rules(

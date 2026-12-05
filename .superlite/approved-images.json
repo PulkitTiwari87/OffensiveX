@@ -1,0 +1,17 @@
+{
+ "ubuntu/squid:latest": "ubuntu/squid@sha256:8fafd41d6ddceb295d26eea9938321d825ac5351c7e46cf6a8aa5d093b8ed1ce",
+ "projectdiscovery/nuclei:latest": "projectdiscovery/nuclei@sha256:9fd705284ac4b5f721fa1e23bf366f26e985cd4ec65927fe9a53cb3fcb0417a6",
+ "projectdiscovery/httpx:latest": "projectdiscovery/httpx@sha256:8afe37960ff6eadbb23c1b0b17b9ed222b967ec61b4ddca8064b1a25a14de5c7",
+ "projectdiscovery/katana:latest": "projectdiscovery/katana@sha256:92ccca6e268149d01dc5d8f628fcfc2fc4b0f932f5d4d5f93eb3f1ba9cc74bcf",
+ "projectdiscovery/dnsx:latest": "projectdiscovery/dnsx@sha256:89db5e7d39af920d5ba49a7a4607a3b22fb33599494af03ea0da2482cd8f053b",
+ "projectdiscovery/subfinder:latest": "projectdiscovery/subfinder@sha256:478d00cd8795cf2448c497aeeade5fefbf6e3531aab7ae4455b35929d5679574",
+ "zaproxy/zap-stable:latest": "zaproxy/zap-stable@sha256:c2d63bbb2d907a5c5257914fb20e26e969c92b25f265def7f89f08203f912882",
+ "drwetter/testssl.sh:latest": "drwetter/testssl.sh@sha256:e42cb1ba9445ea861e8b6eec96b97f6f293ce4e5908eebc75c28bdd96d66108e",
+ "aquasec/trivy:0.69.3": "aquasec/trivy@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689",
+ "anchore/grype:latest": "anchore/grype@sha256:f51a9094a94d5842328a89f11175dfbec7ca7cf148c7fdd0030d1747cff7df7f",
+ "anchore/syft:latest": "anchore/syft@sha256:9c2563b5fb56e9f5e9cb5b6cf10b9ab0dc6a6d1c1b1e24165bcdf9c8c85a9584",
+ "ghcr.io/google/osv-scanner:latest": "ghcr.io/google/osv-scanner@sha256:bc10cae80da100d32572aea48cfc48e592be9adc4a8b0820fd5d2c2db71f9446",
+ "hadolint/hadolint:latest": "hadolint/hadolint@sha256:fdf19d026b54834f88c62774fdf2a61ff3b586a42632e5070674d41a796bfdf3",
+ "ghcr.io/betterleaks/betterleaks:latest": "ghcr.io/betterleaks/betterleaks@sha256:6ec21e9a9a443ebd2047fd2fedeedd657407ccb3a37ca18a503de5726615ff84",
+ "bkimminich/juice-shop:latest": "bkimminich/juice-shop@sha256:69e0504ca940fe19dc6b0405d5536c9475014cc28719e795602d95e83b8d2207"
+}

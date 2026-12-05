@@ -24,6 +24,7 @@ docs/data/findings.md's corrected lifecycle and CLAUDE.md section 7.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -31,6 +32,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from offensivex.agents.definition import AgentDefinition
+from offensivex.agents.investigation import (
+    FINDING_CLASSES,
+    Rechecks,
+    check_request_refusal,
+    finding_contexts,
+    observe,
+    recheck_key,
+    require_supported_finding,
+)
 from offensivex.agents.runtime import AgentOutputContractError, AgentRunResult, AgentSession
 from offensivex.core.errors import OffensiveXError
 from offensivex.db import models
@@ -51,7 +61,7 @@ class ValidationAgentOutput(BaseModel):
 
 VALIDATION_AGENT_DEFINITION = AgentDefinition(
     agent_type=models.AgentType.VALIDATION,
-    allowed_capabilities=frozenset({"security_header_validation_check"}),
+    allowed_capabilities=frozenset(c.validation_capability for c in FINDING_CLASSES.values()),
     system_prompt=(
         "You are the Validation Agent for an authorized security "
         "assessment (docs/agents/validation-agent.md). You have been "
@@ -60,14 +70,14 @@ VALIDATION_AGENT_DEFINITION = AgentDefinition(
         "confirmed (the condition positively holds), rejected (it "
         "positively does not), or unresolved (the check errored or was "
         "inconclusive — never guess). You may run only the one "
-        "registered check; you do not improvise."
+        "registered check, named as `capability` in the assessment "
+        "context; you do not improvise."
     ),
     output_schema=ValidationAgentOutput,
     max_turns=5,
     capability_requests={
-        "security_header_validation_check": (
-            '{"url": "<the finding\'s endpoint URL, exactly as given>"}'
-        ),
+        c.validation_capability: '{"url": "<the finding\'s endpoint URL, exactly as given>"}'
+        for c in FINDING_CLASSES.values()
     },
 )
 
@@ -80,6 +90,7 @@ def run_validation_agent(
     assessment: models.Assessment,
     agent_run: models.AgentRun,
     finding: models.Finding,
+    rechecks: Rechecks | None = None,  # shared by one stage's runs
 ) -> AgentRunResult:
     if not assessment.validation_enabled:
         raise ValidationNotEnabledError(
@@ -88,6 +99,7 @@ def run_validation_agent(
         )
     if finding.assessment_id != assessment.id:
         raise ValueError("finding does not belong to this assessment.")
+    finding_class = require_supported_finding(finding)
     if finding.status is not models.FindingStatus.INVESTIGATING:
         raise ValueError(
             f"Validation requires an INVESTIGATING finding, got {finding.status.value!r} "
@@ -104,12 +116,13 @@ def run_validation_agent(
             .limit(10)
         )
     )
-    observed: list[bool] = []  # did the condition hold, per check run
-
-    def request_guard(capability: str, request: dict[str, Any]) -> str | None:
-        if request.get("url") != endpoint_url:
-            return f"validate only this finding's own endpoint, {endpoint_url!r}"
-        return None
+    # Did the condition hold, per check run (None: the check could not tell).
+    observed: list[bool | None] = []
+    request_guard = partial(
+        check_request_refusal,
+        expected=finding_class.validation_capability,
+        endpoint_url=endpoint_url,
+    )
 
     def validate_output(output: BaseModel) -> None:
         verdict: str = output.outcome  # type: ignore[attr-defined]
@@ -120,6 +133,11 @@ def run_validation_agent(
                 f"Validation reported {verdict!r} without running the validation check."
             )
         holds = observed[-1]
+        if holds is None:
+            raise AgentOutputContractError(
+                f"Validation reported {verdict!r} but the check could not observe the "
+                "condition; only 'unresolved' is possible."
+            )
         if (verdict == "confirmed") != holds:
             raise AgentOutputContractError(
                 f"Validation reported {verdict!r} but the check observed the condition "
@@ -128,9 +146,16 @@ def run_validation_agent(
             )
 
     def on_tool_result(capability: str, request: dict[str, Any], result: ParsedResult) -> None:
-        missing = result.data.get("missing_headers", [])
-        condition_holds = finding.affected_component in missing
-        observed.append(condition_holds)
+        holds, why_unknown = observe(
+            finding_class, result.data, finding.affected_component, endpoint_url
+        )
+        observed.append(holds)
+        if holds is None:
+            seen = f"not checkable: {why_unknown}"
+        elif holds:
+            seen = f"confirmed {finding_class.held}"
+        else:
+            seen = f"found {finding_class.cleared}"
         session.add(
             models.Evidence(
                 finding_id=finding.id,
@@ -138,13 +163,16 @@ def run_validation_agent(
                 tool_execution_id=result.tool_execution_id,
                 excerpt=(
                     f"Validation check on {request.get('url')!r}: "
-                    f"{finding.affected_component!r} "
-                    f"{'confirmed missing' if condition_holds else 'found present'}."
+                    f"{finding.affected_component!r} {seen}."
                 ),
+                artifact_ref=result.artifact_ref,
             )
         )
         session.flush()
 
+    trusted, untrusted = finding_contexts(
+        finding, finding_class, finding_class.validation_capability
+    )
     agent_session = AgentSession(
         session,
         definition=VALIDATION_AGENT_DEFINITION,
@@ -153,15 +181,16 @@ def run_validation_agent(
         assessment=assessment,
         agent_run=agent_run,
         on_tool_result=on_tool_result,
-        task_context={
-            "finding_id": str(finding.id),
-            "title": finding.title,
-            "check": finding.affected_component,
-            "status": finding.status.value,
+        task_context={**trusted, "status": finding.status.value},
+        untrusted_context={
+            **untrusted,
+            "endpoint_url": endpoint_url,
+            "prior_evidence": prior_evidence,
         },
-        untrusted_context={"endpoint_url": endpoint_url, "prior_evidence": prior_evidence},
         validate_output=validate_output,
         request_guard=request_guard,
+        result_cache={} if rechecks is None else rechecks,
+        cache_key=recheck_key,
     )
     result = agent_session.run()
 

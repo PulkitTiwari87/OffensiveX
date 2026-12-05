@@ -184,7 +184,14 @@ export function TargetsPage() {
   );
 }
 
+/** Files and local images have neither ports nor regions. */
+function isLocalRule(ruleType: string): boolean {
+  return ruleType === "source_tree" || ruleType === "container_image";
+}
+
 function describePorts(rule: ScopeRule): string {
+  if (rule.rule_type === "aws_account") return rule.regions ? `regions ${rule.regions}` : "all regions";
+  if (isLocalRule(rule.rule_type)) return "not applicable";
   if (rule.ports) return rule.ports;
   return rule.is_exclusion ? "all ports" : "80, 443 (default)";
 }
@@ -211,8 +218,8 @@ function ScopeTable({ rules }: { rules: ScopeRule[] }) {
           <tr>
             <th>Effect</th>
             <th>Type</th>
-            <th>Host / network</th>
-            <th>Ports</th>
+            <th>Host / network / account</th>
+            <th>Ports / regions</th>
           </tr>
         </thead>
         <tbody>
@@ -274,6 +281,14 @@ function AuthorizationCard({
           <span className="faint small">Attestation</span>
           <p className="muted" style={{ margin: 0 }}>
             {auth.attestation}
+          </p>
+        </div>
+      )}
+      {auth.source_root && (
+        <div className="panel-body">
+          <span className="faint small">Source root on the server</span>
+          <p className="muted" style={{ margin: 0 }}>
+            <code>{auth.source_root}</code>
           </p>
         </div>
       )}
@@ -346,7 +361,9 @@ function SubmitAuthorizationForm({ targetId, onSubmitted }: { targetId: string; 
           rule_type: r.rule_type,
           pattern: r.pattern.trim(),
           is_exclusion: r.is_exclusion,
-          ports: r.ports.trim() || null,
+          // The same input holds regions for an AWS account rule.
+          ports: r.rule_type === "aws_account" || isLocalRule(r.rule_type) ? null : r.ports.trim() || null,
+          ...(r.rule_type === "aws_account" ? { regions: r.ports.trim() || null } : {}),
         })),
         attestation: attestation.trim(),
         valid_from: now.toISOString(),
@@ -370,17 +387,37 @@ function SubmitAuthorizationForm({ targetId, onSubmitted }: { targetId: string; 
           >
             <option>domain</option>
             <option>cidr</option>
+            <option>aws_account</option>
+            <option>source_tree</option>
+            <option>container_image</option>
           </select>
           <input
             aria-label={`Rule ${i + 1} host or network`}
-            placeholder="localhost or 10.0.0.0/24"
+            placeholder={
+              r.rule_type === "aws_account"
+                ? "12-digit account id"
+                : r.rule_type === "source_tree"
+                  ? "path under the source root"
+                  : r.rule_type === "container_image"
+                    ? "name@sha256:… or sha256:…"
+                    : "localhost or 10.0.0.0/24"
+            }
             value={r.pattern}
             onChange={(e) => update(i, { pattern: e.target.value })}
             required
           />
           <input
             aria-label={`Rule ${i + 1} ports`}
-            placeholder={r.is_exclusion ? "ports (blank = all)" : "ports e.g. 8000-8100 (blank = 80,443)"}
+            placeholder={
+              r.rule_type === "aws_account"
+                ? "regions e.g. eu-west-1,us-east-1"
+                : isLocalRule(r.rule_type)
+                  ? "no ports"
+                  : r.is_exclusion
+                    ? "ports (blank = all)"
+                    : "ports e.g. 8000-8100 (blank = 80,443)"
+            }
+            disabled={isLocalRule(r.rule_type)}
             value={r.ports}
             onChange={(e) => update(i, { ports: e.target.value })}
           />

@@ -192,6 +192,44 @@ def test_addresses_are_returned_normalized_in_resolver_order() -> None:
     assert check_resolved_addresses("a.example.test", 443, answers, ctx()) == [PUBLIC_V6, PUBLIC_V4]
 
 
+@pytest.mark.parametrize(
+    "address",
+    ["::127.0.0.1", "::ffff:0:127.0.0.1", "::169.254.169.254", "::ffff:0:169.254.169.254"],
+)
+def test_compatible_and_translated_wrappers_are_refused_by_default(address: str) -> None:
+    with pytest.raises(NetworkPolicyError):
+        check_resolved_addresses("app.example.test", 443, [address], ctx())
+
+
+@pytest.mark.parametrize("address", ["::169.254.169.254", "::ffff:0:169.254.169.254"])
+def test_compatible_and_translated_metadata_is_never_allowed(address: str) -> None:
+    permissive = ctx(Rule("cidr", "::/0"), allow_private=True)
+    with pytest.raises(NetworkPolicyError, match="cloud-metadata"):
+        check_resolved_addresses("app.example.test", 80, [address], permissive)
+
+
+@pytest.mark.parametrize("address", [f"::{PUBLIC_V4}", f"::ffff:0:{PUBLIC_V4}"])
+def test_excluded_ipv4_stays_excluded_in_compatible_and_translated_form(address: str) -> None:
+    rules = ctx(Rule("cidr", "93.184.216.0/24", is_exclusion=True))
+    with pytest.raises(NetworkPolicyError, match="exclude rule"):
+        check_resolved_addresses("app.example.test", 443, [address], rules)
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["64:ff9b::7f00:1", "2002:7f00:1::", "::127.0.0.1", "::ffff:0:127.0.0.1"],
+)
+def test_only_ipv4_mapped_wrappers_get_the_loopback_name_exemption(address: str) -> None:
+    rules = ctx(Rule("domain", "*.localhost"), allow_private=True)
+    with pytest.raises(NetworkPolicyError, match="does not explicitly cover"):
+        check_resolved_addresses("app.localhost", 8000, [address], rules)
+
+
+def test_ipv4_mapped_loopback_keeps_the_loopback_name_exemption() -> None:
+    rules = ctx(Rule("domain", "*.localhost"), allow_private=True)
+    assert check_resolved_addresses("app.localhost", 8000, ["::ffff:127.0.0.1"], rules)
+
+
 class _Sock:
     def __init__(self, peer: object) -> None:
         self._peer = peer

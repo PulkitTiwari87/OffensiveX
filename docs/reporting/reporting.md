@@ -1,6 +1,6 @@
 # Reporting
 
-Status: PARTIAL — JSON + Markdown implemented (Phase 14), see [../roadmap/current-status.md](../roadmap/current-status.md); SARIF/PDF and the Technologies section are not built.
+Status: JSON and Markdown IMPLEMENTED (Phase 14), see [../roadmap/current-status.md](../roadmap/current-status.md).
 Related: [../agents/reporting-agent.md](../agents/reporting-agent.md) · [../data/evidence-model.md](../data/evidence-model.md)
 
 ## Report sections
@@ -17,25 +17,35 @@ Related: [../agents/reporting-agent.md](../agents/reporting-agent.md) · [../dat
 10. Remediation
 11. Technical Appendix (raw tool/agent provenance: tool versions, agent-run IDs, model/prompt versions)
 
+## Added in wave 1
+
+`TESTED` with synthetic CVE, KEV and EPSS data only (integrations `MOCKED`).
+
+- **Technologies:** each fingerprint with its result (`matched`, `no_match`, `not_checked`), reason, counts, omitted matches, and the CVE data import date and snapshot SHA-256. No result is worded as clean.
+- **Findings:** `cve`, `cwe`, CVSS score and vector, and the caveat for `cve_version_match`. NVD descriptions are in neither the report nor the summary prompt.
+- **Risk Analysis:** KEV/EPSS values per CVE finding, and the data snapshots used, attributed to CISA and FIRST.
+- **Empty Findings or Attack Paths sections** say "This is not a clean result" and list the assessment status, failed stages and unchecked items.
+- **Coverage** (always rendered): failed tool calls by capability, status (`killed`, `denied`, `timed_out`) and count, with no request or error text, and each web crawl that skipped, capped, truncated or did not fetch something. A stage succeeds when one of its tool calls fails, so these show nowhere else. Synthetic data only.
+- **Remediation:** fixed text per finding class for confirmed findings; CVE matches that are not rejected get "check the installed package version with the vendor, then upgrade".
+
 ## Formats
 
 | Format | Kind | Status |
 |---|---|---|
-| JSON | Machine-readable | PLANNED |
-| SARIF | Machine-readable (for CI/code-scanning integration) | PLANNED |
-| Markdown | Human-readable | PLANNED |
-| PDF | Human-readable | PLANNED |
+| JSON | Machine-readable | IMPLEMENTED |
+| Markdown | Human-readable | IMPLEMENTED (golden-file tests) |
+| PDF | Human-readable | PLANNED (after the MVP) |
 
-None is implemented yet. SARIF in particular is **planned**, not implemented — it's listed here because it's a natural fit for a findings-with-locations model, not because it exists.
+SARIF, CycloneDX, DefectDojo and BloodHound files are available as exports, not as report formats (ADR-034 in [Decision.md](../Decision.md); status in [current-status.md](../roadmap/current-status.md), section "Wave 5").
 
 ## Honesty rules this stage enforces
 
 - Deterministic sections (scope, attack surface, findings table, risk breakdown, attack-path list) are assembled directly from stored data, never paraphrased by an LLM — so they cannot drift from what was actually found.
 - Every finding and evidence reference in a report links back to the real record behind it (see [../data/evidence-model.md](../data/evidence-model.md)); nothing in a report exists only as report prose.
-- AI-authored prose (executive summary, remediation framing) is always labeled as AI-generated and must cite the evidence IDs it's grounded in — unchanged from the original LLM-analysis design (Guardrail §5).
+- AI-authored prose (today only the executive summary; remediation is fixed text, ADR-038) is always labeled as AI-generated and must cite the evidence IDs it's grounded in — unchanged from the original LLM-analysis design (Guardrail §5).
 - Reports are immutable snapshots; regenerating produces a new report rather than editing one in place.
 - All evidence rendered into any format is treated as untrusted and escaped — an attacker-controlled response body must never become executable content in an HTML/PDF report.
 
 ## Provenance block
 
-Every report carries: assessment ID, agent-run IDs that contributed, tool versions used, risk-model version, attack-graph rule-set version, and (for AI-authored sections) provider/model/prompt version and generation time — carried over unchanged from the original reporting design.
+Every report carries: assessment ID, agent-run IDs that contributed (and the report's own `reporting` run), risk-model version, generation time, each finding's status at that moment, and for the AI summary the provider, model and prompt version. Tool versions and the attack-graph rule-set version are PLANNED, not recorded.

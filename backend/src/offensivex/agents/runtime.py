@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from offensivex.agents.definition import AgentDefinition
 from offensivex.core.errors import OffensiveXError
+from offensivex.core.urls import redact_request
 from offensivex.db import models
 from offensivex.db.transitions import assert_valid_transition
 from offensivex.llm.base import LLMProvider, untrusted_block
@@ -140,6 +141,11 @@ def _build_prompt(
     return "\n\n".join(sections)
 
 
+# `session.info` key: the owner of the session (the pipeline, which commits every
+# stage anyway) wants a started run visible to others straight away.
+PUBLISH_PROGRESS = "publish_progress"
+
+
 class AgentSession:
     def __init__(
         self,
@@ -150,11 +156,15 @@ class AgentSession:
         tool_registry: ToolRegistry,
         assessment: models.Assessment,
         agent_run: models.AgentRun,
-        on_tool_result: Callable[[str, dict[str, Any], ParsedResult], None] | None = None,
+        on_tool_result: (
+            Callable[[str, dict[str, Any], ParsedResult], dict[str, Any] | None] | None
+        ) = None,
         task_context: dict[str, Any] | None = None,
         untrusted_context: dict[str, Any] | None = None,
         validate_output: Callable[[BaseModel], None] | None = None,
         request_guard: Callable[[str, dict[str, Any]], str | None] | None = None,
+        result_cache: dict[Hashable, ParsedResult | ToolRunError] | None = None,
+        cache_key: Callable[[str, dict[str, Any]], Hashable | None] | None = None,
     ) -> None:
         self._session = session
         self._definition = definition
@@ -168,7 +178,8 @@ class AgentSession:
         # docs/agents/recon-agent.md: "produces observations as it goes...
         # so a crash/cancellation mid-run still leaves partial, usable
         # results." The runtime itself stays agent-agnostic; it has no
-        # idea what an Observation is.
+        # idea what an Observation is. Anything the hook returns is shown to
+        # the model beside that result (e.g. the ID of the evidence written).
         self._on_tool_result = on_tool_result
         self._task_context = task_context
         self._untrusted_context = untrusted_context
@@ -181,6 +192,10 @@ class AgentSession:
         # (e.g. "re-check THIS finding's endpoint, not another one"); the
         # message is fed back to the model and nothing is executed.
         self._request_guard = request_guard
+        # A request that `cache_key` gives a key is executed once per cache: later
+        # ones get that answer, a failure included, and contact nothing.
+        self._result_cache = {} if result_cache is None else result_cache
+        self._cache_key = cache_key
 
     def run(self) -> AgentRunResult:
         assert_valid_transition(self._agent_run.status, models.AgentRunStatus.RUNNING)
@@ -188,6 +203,10 @@ class AgentSession:
         self._agent_run.attempts += 1
         self._agent_run.started_at = datetime.now(UTC)
         self._session.flush()
+        if self._session.info.get(PUBLISH_PROGRESS):
+            # A model call can take minutes: without this, other sessions (the
+            # dashboard, the CLI) see the run as not started until it ends.
+            self._session.commit()
 
         history: list[dict[str, Any]] = []
         try:
@@ -229,7 +248,7 @@ class AgentSession:
                 history.append(
                     {
                         "capability": None,
-                        "request": step.request,
+                        "request": redact_request(step.request),
                         "error": "invalid step: call_tool needs a 'capability' from your toolset",
                     }
                 )
@@ -252,15 +271,17 @@ class AgentSession:
                 history.append(
                     {
                         "capability": step.capability,
-                        "request": step.request,
+                        "request": redact_request(step.request),
                         "error": f"invalid request ({type(exc).__name__}): {exc}",
                     }
                 )
                 continue
             # From here on, only the adapter's *normalized* request is used —
             # for the guard, for execution and for what gets recorded — so the
-            # string that was validated is the string that is acted on.
+            # string that was validated is the string that is acted on. What is
+            # recorded (`shown`: prompt history, normalizers) has secrets redacted.
             request = planned.request
+            shown = redact_request(request)
 
             if self._request_guard is not None:
                 refusal = self._request_guard(step.capability, request)
@@ -268,39 +289,59 @@ class AgentSession:
                     history.append(
                         {
                             "capability": step.capability,
-                            "request": request,
+                            "request": shown,
                             "error": f"request refused: {refusal}",
                         }
                     )
                     continue
 
             try:
-                result = self._registry.execute(
-                    self._session,
-                    capability=step.capability,
-                    request=request,
-                    assessment=self._assessment,
-                    agent_run_id=self._agent_run.id,
-                )
+                result = self._execute(step.capability, request)
             except ToolRunError as exc:
                 # The target was unreachable / the port closed / it timed out.
                 # That is a finding about the target, not a reason to abort:
                 # report it to the model and let it try something else. Bounded
                 # by max_turns; the ToolExecution row (KILLED) is the record.
                 history.append(
-                    {"capability": step.capability, "request": request, "error": exc.detail}
+                    {"capability": step.capability, "request": shown, "error": exc.detail}
                 )
                 continue
+            extra = None
             if self._on_tool_result is not None:
-                self._on_tool_result(step.capability, request, result)
+                extra = self._on_tool_result(step.capability, shown, result)
             history.append(
-                {"capability": step.capability, "request": request, "result": result.data}
+                {
+                    "capability": step.capability,
+                    "request": shown,
+                    **(extra or {}),
+                    "result": result.data,
+                }
             )
 
         raise AgentTurnLimitExceededError(
             f"Agent {self._definition.agent_type.value!r} did not finish within "
             f"{self._definition.max_turns} turns."
         )
+
+    def _execute(self, capability: str, request: dict[str, Any]) -> ParsedResult:
+        key = self._cache_key(capability, request) if self._cache_key else None
+        outcome = self._result_cache.get(key) if key is not None else None
+        if outcome is None:
+            try:
+                outcome = self._registry.execute(
+                    self._session,
+                    capability=capability,
+                    request=request,
+                    assessment=self._assessment,
+                    agent_run_id=self._agent_run.id,
+                )
+            except ToolRunError as exc:
+                outcome = exc
+            if key is not None:
+                self._result_cache[key] = outcome
+        if isinstance(outcome, ToolRunError):
+            raise outcome
+        return outcome
 
     def _generate_step(self, prompt: str) -> AgentStep:
         return asyncio.run(self._llm.generate_structured(prompt=prompt, schema=AgentStep))

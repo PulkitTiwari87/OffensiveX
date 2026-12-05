@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: PLANNED. This replaces the phase order in the superseded `docs/Phases.md`. See [current-status.md](current-status.md) for what exists today (nothing, yet).
+Status: PLANNED. This replaces the phase order in the superseded `docs/Phases.md`. See [current-status.md](current-status.md) for what exists today.
 
 **Renumbered (2026-10-07)** during the architecture-to-implementation consistency review to split "foundation" into project-setup vs. domain-model work, and to give the sandbox/execution layer its own phase separate from the Tool Registry contract — a cleaner dependency breakdown than the original P0–P17 list. Phase objectives below are unchanged in substance; see [implementation-blueprint.md §11](implementation-blueprint.md#11-implementation-phases) for the full per-phase components/dependencies/DB/API/agent/frontend/test breakdown — this table is the short index, that one is authoritative for phase content.
 
@@ -28,6 +28,7 @@ Status: PLANNED. This replaces the phase order in the superseded `docs/Phases.md
 | **P17** | Cloud Security: provider abstraction + first provider's read-only checks, feeding the same findings/attack-graph pipeline. |
 | **P18** | CI/CD: automated testing, security scanning, and a reproducible build/deploy pipeline. In practice this starts as early as P2 and runs continuously — it is listed here for readability, not as a phase that waits for P17. |
 | **P19** | MCP / External Integrations: deliberately last. The core autonomous security engine is the point of the project; external tool/agent protocol integrations are a later-phase concern, not a prerequisite for anything above. |
+| **P20–P25** | Tool expansion, waves 0 to 5 of [the plan](../plans/2026-11-26-tool-expansion.md). What is done and what is open: [current-status.md](current-status.md). |
 
 ## Principles carried over unchanged
 
@@ -50,7 +51,7 @@ Status: PLANNED. This replaces the phase order in the superseded `docs/Phases.md
 | **Risk propagation** | **Core differentiator** — see [../security/risk-analysis.md](../security/risk-analysis.md) |
 | Reporting / CLI / Dashboard | Yes — planned |
 | Cloud security | Planned (P17); not implemented |
-| CI/CD | Planned (P18); not implemented |
-| MCP | Future (P19); deliberately not prioritized |
+| CI/CD | P18: configured, never verified on GitHub — see [current-status.md](current-status.md) |
+| MCP | P19: proposed design only ([../interfaces/mcp.md](../interfaces/mcp.md)); not built |
 
 OffensiveX's agent/tool-registry/sandbox shape takes Strix's public architecture as a reference point; its data model, attack-graph engine, and risk-propagation logic are OffensiveX's own design. OffensiveX is not a fork of Strix and does not reuse its code, prompts, or branding.
