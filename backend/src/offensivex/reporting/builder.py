@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -137,6 +139,119 @@ _CORS_REMEDIATION = {
         "of any site have the origin 'null'. Use a fixed allow list."
     ),
 }
+
+
+# What each finding class means, in plain words. Same keys as the fix tables above.
+_PLAIN_BY_COMPONENT = {
+    "Strict-Transport-Security": (
+        "The site does not tell browsers to always use HTTPS. A browser can still connect over "
+        "plain HTTP, and someone on the same network (public Wi-Fi) could read or change what is "
+        "sent, such as a password."
+    ),
+    "X-Content-Type-Options": (
+        "Without 'nosniff', a browser may guess what kind of file it received. A file that looks "
+        "harmless can be treated as a script and run."
+    ),
+    "X-Frame-Options": (
+        "Another website can load this page invisibly inside its own page and trick visitors "
+        "into clicking its buttons (clickjacking)."
+    ),
+}
+_PLAIN_COOKIE = {
+    "HttpOnly": (
+        "Scripts running on the page can read this cookie. If an attacker gets a script onto "
+        "the page, they can steal the login session."
+    ),
+    "SameSite": (
+        "The browser also sends this cookie on requests started by other websites. That makes it "
+        "easier for a malicious site to make a logged-in visitor perform actions here (CSRF)."
+    ),
+    "Secure": (
+        "The cookie can be sent over unencrypted HTTP, where anyone on the network can read it."
+    ),
+}
+_PLAIN_TLS = {
+    "expired": (
+        "The certificate has run out. Browsers show a security warning, and visitors learn to "
+        "click through warnings, so a fake site would look the same."
+    ),
+    "not yet valid": "Browsers reject the certificate because its start date has not arrived.",
+    "hostname mismatch": (
+        "The certificate was issued for a different name, so browsers cannot tell this server "
+        "from an impostor."
+    ),
+    "untrusted chain": (
+        "The certificate is not signed by an authority browsers trust, so they cannot confirm "
+        "who the server is."
+    ),
+    "expires within 30 days": (
+        "The certificate stops working soon; visitors will then see warnings."
+    ),
+}
+_OBSOLETE_PROTOCOL = "An obsolete protocol with known flaws; attackers can break its encryption."
+_OLD_PROTOCOL = "An old protocol with known weaknesses that an attacker may exploit."
+_PLAIN_TLS_CONFIG = {
+    "SSL 2 offered": _OBSOLETE_PROTOCOL,
+    "SSL 3 offered": _OBSOLETE_PROTOCOL,
+    "TLS 1.0 offered": _OLD_PROTOCOL,
+    "TLS 1.1 offered": _OLD_PROTOCOL,
+    "NULL ciphers offered": "Traffic can be sent with no encryption at all.",
+    "anonymous ciphers offered": (
+        "The server's identity is not checked, so an attacker in the middle could pose as it."
+    ),
+    "export ciphers offered": "Deliberately weak encryption that can be broken quickly.",
+    "low-strength ciphers offered": "Weak encryption that modern computers can break.",
+    "3DES or IDEA ciphers offered": "Old ciphers with known attacks on long-lived connections.",
+    "no server cipher order": (
+        "The client chooses the cipher, so a weak one can be picked even when strong ones exist."
+    ),
+}
+_PLAIN_ZAP = {
+    "private IP address in the response": (
+        "Internal network addresses are shown to everyone, which helps an attacker map the "
+        "inside of the network."
+    ),
+    "debug error message in the response": (
+        "Debug messages show how the application works inside, which makes attacks easier to plan."
+    ),
+    "application error message in the response": (
+        "Error messages can reveal database or code details that help an attacker."
+    ),
+}
+_PLAIN_CORS = {
+    "reflects any origin with credentials": (
+        "Any website can ask this site for a logged-in visitor's data and the browser allows it, "
+        "so a malicious page could read private information."
+    ),
+    "reflects any origin": (
+        "Any website is allowed to read this site's responses from a visitor's browser."
+    ),
+    "null origin allowed with credentials": (
+        "Pages from any site can run in a sandbox whose origin is 'null', and this site trusts "
+        "that origin, so private data can be read."
+    ),
+}
+_PLAIN_CVE = (
+    "The server announces a software version with publicly known security flaws. This is a lead, "
+    "not proof: the announced version can be wrong or already patched."
+)
+
+
+def _plain_for(finding: models.Finding) -> str | None:
+    component = finding.affected_component or ""
+    if finding.source == "cookie_flag_scan":
+        return _PLAIN_COOKIE.get(component.rpartition(": ")[2])
+    if finding.source == "tls_certificate_scan":
+        return _PLAIN_TLS.get(component)
+    if finding.source == "tls_configuration_scan":
+        return _PLAIN_TLS_CONFIG.get(component)
+    if finding.source == "zap_passive_scan":
+        return _PLAIN_ZAP.get(component)
+    if finding.source == "cors_scan":
+        return _PLAIN_CORS.get(component)
+    if finding.source == CVE_SOURCE:
+        return _PLAIN_CVE
+    return _PLAIN_BY_COMPONENT.get(component)
 
 
 def _advice_for(finding: models.Finding) -> str | None:
@@ -423,8 +538,68 @@ def _coverage(
     }
 
 
+# The only request fields shown in a report, and how much of one is kept.
+_REQUEST_KEYS = ("url", "hostname")
+_MAX_REQUEST_CHARS = 200
+
+
+def _tool_calls(session: Session, assessment_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """Every tool call of the assessment by id: which agent made it, which tool, and
+    what it was pointed at. Only the URL or host name is kept; never the rest of the
+    stored request."""
+    execution = models.ToolExecution
+    rows = session.execute(
+        select(execution, models.AgentRun.agent_type)
+        .join(models.AgentRun, execution.agent_run_id == models.AgentRun.id)
+        .where(
+            models.AgentRun.assessment_id == assessment_id,
+            models.AgentRun.agent_type != models.AgentType.REPORTING,
+        )
+        .order_by(execution.created_at)
+    )
+    calls: dict[UUID, dict[str, Any]] = {}
+    for call, agent in rows:
+        request = (call.argv or {}).get("request")
+        calls[call.id] = {
+            "agent": agent.value,
+            "tool": call.tool_name,
+            "target": _address(request) if isinstance(request, dict) else None,
+            "status": call.status.value,
+        }
+    return calls
+
+
+def _address(request: dict[str, Any]) -> str | None:
+    """Where a call was pointed: scheme, host, port and path. Credentials in the URL, the
+    query string and the fragment are dropped, since they can hold secrets."""
+    for key in _REQUEST_KEYS:
+        if key in request:
+            value = str(request[key])
+            break
+    else:
+        return None
+    parts = urlsplit(value)
+    if not parts.scheme or not parts.hostname:
+        return value[:_MAX_REQUEST_CHARS]  # a bare host name
+    try:
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:  # a port that is not a number or out of range
+        port = ""
+    return f"{parts.scheme}://{parts.hostname}{port}{parts.path}"[:_MAX_REQUEST_CHARS]
+
+
+def _tools_used(calls: dict[UUID, dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per (agent, tool, target, status), in the order the calls were made."""
+    counts = Counter((c["agent"], c["tool"], c["target"], c["status"]) for c in calls.values())
+    return [
+        {"agent": agent, "tool": tool, "target": target, "status": status, "count": count}
+        for (agent, tool, target, status), count in counts.items()
+    ]
+
+
 def build_report_data(session: Session, assessment: models.Assessment) -> dict[str, Any]:
     target = assessment.target
+    calls = _tool_calls(session, assessment.id)
     scope_rules = assessment.authorization.scope_rules
 
     assets = list(
@@ -531,6 +706,9 @@ def build_report_data(session: Session, assessment: models.Assessment) -> dict[s
                 "risk_score": f.risk_score,
                 "risk_band": (f.risk_breakdown or {}).get("risk_band"),
                 "exploit": _exploit(f),
+                "detected_by": f.source,
+                "plain": _plain_for(f),
+                "fix": _advice_for(f),
             }
             for f in findings
         ],
@@ -543,9 +721,13 @@ def build_report_data(session: Session, assessment: models.Assessment) -> dict[s
                 "kind": e.kind.value,
                 "excerpt": e.excerpt,
                 "captured_at": e.captured_at.isoformat(),
+                "agent": calls.get(e.tool_execution_id, {}).get("agent"),
+                "tool": calls.get(e.tool_execution_id, {}).get("tool"),
+                "target": calls.get(e.tool_execution_id, {}).get("target"),
             }
             for e in evidence
         ],
+        "tools_used": _tools_used(calls),
         "attack_paths": [
             {
                 "id": str(p.id),
@@ -896,6 +1078,68 @@ def _inventory_lines(report_data: dict[str, Any]) -> list[str]:
     return lines
 
 
+_EXCERPT_LINE_CHARS = 160
+
+
+def _agent_label(agent: str | None) -> str:
+    return f"{agent.capitalize()} agent" if agent else "An agent"
+
+
+def _where(target: str | None) -> str:
+    return f" on `{_escape_markdown(target)}`" if target else ""
+
+
+def _method_lines(report_data: dict[str, Any]) -> list[str]:
+    """Per finding: the tool that detected it, each check that looked at it again
+    (agent, tool, address, what it saw) and what fixes it."""
+    by_finding: dict[str, list[dict[str, Any]]] = {}
+    for item in report_data["evidence"]:
+        by_finding.setdefault(item["finding_id"], []).append(item)
+    lines = ["## How Each Finding Was Found"]
+    for finding in report_data["findings"]:
+        lines.append(
+            f"### {_escape_markdown(finding['title'])} "
+            f"({finding['status'].upper()}, {finding['severity']})"
+        )
+        if finding.get("detected_by"):
+            lines.append(f"- Detected by tool: `{_escape_markdown(finding['detected_by'])}`")
+        if plain := finding.get("plain"):
+            lines.append(f"- What this means: {_escape_markdown(plain)}")
+        for item in by_finding.get(finding["id"], []):
+            saw = " ".join(item["excerpt"].split())[:_EXCERPT_LINE_CHARS]
+            tool = _escape_markdown(item.get("tool") or "unknown tool")
+            lines.append(
+                f"- {_agent_label(item.get('agent'))} ran `{tool}`{_where(item.get('target'))}: "
+                f"{_escape_markdown(saw)}"
+            )
+        if fix := finding.get("fix"):
+            lines.append(f"- How to fix: {_escape_markdown(fix)}")
+        else:
+            lines.append("- How to fix: no fixed advice exists for this finding class.")
+        lines.append("")
+    if not report_data["findings"]:
+        lines += _empty_section_lines(report_data, "No finding was recorded.") + [""]
+    return lines
+
+
+def _tools_used_lines(report_data: dict[str, Any]) -> list[str]:
+    lines = [
+        "## Tools Used",
+        "Every call goes through the Tool Registry after the Scope Guard allowed it. "
+        "OffensiveX does not run exploits; validation checks are non-destructive.",
+        "",
+    ]
+    for row in report_data["tools_used"]:
+        lines.append(
+            f"- {_agent_label(row['agent'])}: `{_escape_markdown(row['tool'])}`"
+            f"{_where(row['target'])} ({row['status']}) x{row['count']}"
+        )
+    if not report_data["tools_used"]:
+        lines.append("- No tool call was recorded.")
+    lines.append("")
+    return lines
+
+
 def render_markdown(report_data: dict[str, Any]) -> str:
     lines: list[str] = [f"# Security Assessment Report — {report_data['assessment_id']}", ""]
 
@@ -972,6 +1216,10 @@ def render_markdown(report_data: dict[str, Any]) -> str:
     if omitted := sum(t.get("omitted", 0) for t in report_data.get("technologies") or []):
         lines.append(f"- {_omitted_sentence(omitted)}")
     lines.append("")
+
+    if "tools_used" in report_data:  # reports stored before it existed lack it
+        lines += _method_lines(report_data)
+        lines += _tools_used_lines(report_data)
 
     lines.append("## Confirmed Vulnerabilities")
     confirmed_ids = set(report_data["confirmed_vulnerabilities"])

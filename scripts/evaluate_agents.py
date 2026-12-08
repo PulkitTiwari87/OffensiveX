@@ -4,11 +4,12 @@ against what each page plants (docs/roadmap/agent-evaluation.md).
 
   backend\\.venv\\Scripts\\python.exe scripts\\evaluate_agents.py --runs 10
 
-Uses a local Ollama model (nothing leaves this machine) and its own
+Uses a local Ollama model (nothing leaves this machine), or with `--cloud` the
+provider configured in backend/.env (the model name is read from there), and its own
 `<database>_eval` database. Each finished run is appended to a JSON-lines file;
 starting again continues where it stopped and never repeats a recorded run. A
-run that ends while the database or the model server is unreachable says
-nothing about the agents: it is not recorded, and the script stops.
+run that ends while the database or the model server is unreachable, or after the model service
+gave up on every retry, says nothing about the agents: it is not recorded, and the script stops.
 `--report` only prints the scores of what is recorded.
 """
 
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -89,22 +91,26 @@ def code_digest() -> str:
     return digest.hexdigest()[:12]
 
 
-def prepare(model: str) -> None:
-    """Point this process (only) at the local model and the evaluation database."""
+def prepare(model: str, cloud: bool = False) -> None:
+    """Point this process (only) at the model and the evaluation database.
+
+    With `cloud` the provider in backend/.env is used as it is; otherwise the local model.
+    """
     os.chdir(BACKEND)  # so backend/.env gives the database server
-    os.environ.update(
-        {
-            "OFFENSIVEX_LLM_ENABLED": "true",
-            "OFFENSIVEX_LLM_PROVIDER": "openai",
-            "OFFENSIVEX_LLM_BASE_URL": OLLAMA,
-            "OFFENSIVEX_LLM_MODEL": model,
-            "OFFENSIVEX_LLM_API_KEY": "ollama",
-            "OFFENSIVEX_LLM_REASONING_EFFORT": "none",
-            "OFFENSIVEX_LLM_TIMEOUT_SECONDS": "300",
-            "OFFENSIVEX_LLM_MAX_OUTPUT_TOKENS": "2048",
-            "OFFENSIVEX_ARTIFACT_DIR": str(OUT / "artifacts"),
-        }
-    )
+    os.environ["OFFENSIVEX_ARTIFACT_DIR"] = str(OUT / "artifacts")
+    if not cloud:
+        os.environ.update(
+            {
+                "OFFENSIVEX_LLM_ENABLED": "true",
+                "OFFENSIVEX_LLM_PROVIDER": "openai",
+                "OFFENSIVEX_LLM_BASE_URL": OLLAMA,
+                "OFFENSIVEX_LLM_MODEL": model,
+                "OFFENSIVEX_LLM_API_KEY": "ollama",
+                "OFFENSIVEX_LLM_REASONING_EFFORT": "none",
+                "OFFENSIVEX_LLM_TIMEOUT_SECONDS": "300",
+                "OFFENSIVEX_LLM_MAX_OUTPUT_TOKENS": "2048",
+            }
+        )
     from sqlalchemy import create_engine, text
     from sqlalchemy.engine import make_url
 
@@ -124,20 +130,44 @@ def prepare(model: str) -> None:
         os.environ["OFFENSIVEX_DATABASE_URL"] = url.render_as_string(hide_password=False)
     alembic = Path(sys.executable).parent / ("alembic.exe" if os.name == "nt" else "alembic")
     subprocess.run([str(alembic), "upgrade", "head"], check=True, capture_output=True)
-    urllib.request.urlopen(f"{OLLAMA}/models", timeout=10).close()  # noqa: S310 - local
+    if not cloud and (down := model_server_down(False)):
+        raise SystemExit(f"Stopped: {down} is unreachable.")
 
 
-def unreachable() -> str | None:
+def model_server_down(cloud: bool) -> str | None:
+    """Why the model server cannot be reached right now, or None.
+
+    Any HTTP answer (even 401 or 429) means the server is up: a refusal is not an outage.
+    """
+    from offensivex.core.config import Settings
+
+    settings = Settings()
+    if cloud:
+        base = (settings.llm_base_url or "").rstrip("/")
+        key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else ""
+        request = urllib.request.Request(  # noqa: S310 - the operator's configured https API
+            f"{base}/models", headers={"Authorization": f"Bearer {key}"}
+        )
+    else:
+        request = urllib.request.Request(f"{OLLAMA}/models")  # noqa: S310 - local
+    try:
+        urllib.request.urlopen(request, timeout=15).close()  # noqa: S310
+    except urllib.error.HTTPError:
+        return None
+    except OSError as exc:
+        return f"the model server ({type(exc).__name__})"
+    return None
+
+
+def unreachable(cloud: bool = False) -> str | None:
     """Which service the runs need is down right now, or None."""
     from sqlalchemy import text
 
     from offensivex.core.config import Settings
     from offensivex.db.session import create_db_engine
 
-    try:
-        urllib.request.urlopen(f"{OLLAMA}/models", timeout=10).close()  # noqa: S310 - local
-    except OSError as exc:
-        return f"the model server ({type(exc).__name__})"
+    if down := model_server_down(cloud):
+        return down
     engine = create_db_engine(Settings())
     try:
         with engine.connect() as conn:
@@ -241,6 +271,13 @@ def one_run(kind: str, port: int) -> dict[str, Any]:
         engine.dispose()
 
 
+def provider_gave_up(row: dict[str, Any]) -> bool:
+    """The model service refused or timed out on every retry (a rate limit or daily quota,
+    an outage). That says nothing about the agents, like a stopped database."""
+    errors = [s["error"] or "" for s in row["stages"] if not s["ok"]] + [row.get("error", "")]
+    return any("request failed after" in e for e in errors)
+
+
 def recorded(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
@@ -312,17 +349,46 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def cloud_model_name() -> str:
+    """The model backend/.env names, read without starting the backend."""
+    here = Path.cwd()
+    os.chdir(BACKEND)
+    try:
+        from offensivex.core.config import Settings
+
+        return Settings().llm_model or "unknown"
+    finally:
+        os.chdir(here)
+
+
+def fallback_keys() -> list[str]:
+    """Spare API keys for when the first one's quota is spent (backend/.env, never printed)."""
+    for line in (BACKEND / ".env").read_text(encoding="utf-8").splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == "OFFENSIVEX_EVAL_FALLBACK_API_KEY" and value.strip():
+            return [value.strip().strip('"')]
+    return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--runs", type=int, default=RUNS_REQUIRED, help="runs per target")
     parser.add_argument("--model", default="ofx-hivedesk", help="local Ollama model")
+    parser.add_argument(
+        "--cloud",
+        action="store_true",
+        help="use the provider and model configured in backend/.env instead of Ollama",
+    )
     parser.add_argument("--targets", default=",".join(EXPECTED))
     parser.add_argument("--out", help="JSON-lines results file (default: .demo/eval/<model>.jsonl)")
     parser.add_argument("--report", action="store_true", help="only print recorded scores")
     args = parser.parse_args()
-    out = Path(args.out).resolve() if args.out else OUT / f"{args.model.replace(':', '_')}.jsonl"
+    if args.cloud:
+        args.model = cloud_model_name()
+    safe = args.model.replace(":", "_").replace("/", "_")
+    out = Path(args.out).resolve() if args.out else OUT / f"{safe}.jsonl"
     kinds = [kind for kind in args.targets.split(",") if kind]
     if unknown := set(kinds) - set(EXPECTED):
         parser.error(f"unknown target(s): {sorted(unknown)}")
@@ -330,7 +396,8 @@ def main() -> int:
     if not args.report:
         OUT.mkdir(parents=True, exist_ok=True)
         digest = code_digest()
-        prepare(args.model)
+        prepare(args.model, args.cloud)
+        spare = fallback_keys() if args.cloud else []
         ports = {}
         for kind in kinds:
             server = ThreadingHTTPServer(("127.0.0.1", 0), lab_handler(kind))
@@ -342,12 +409,25 @@ def main() -> int:
                 if any(r["target"] == kind and r["run"] == number for r in recorded(out)):
                     continue
                 harness = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
-                row = {"target": kind, "run": number, "model": args.model, "code": digest}
-                row["harness"] = harness
-                row |= one_run(kind, ports[kind])
-                if down := unreachable():
-                    print(f"Stopped: {down} is unreachable; {kind} run {number} not recorded.")
-                    return 3
+                while True:
+                    row = {"target": kind, "run": number, "model": args.model, "code": digest}
+                    row["harness"] = harness
+                    row |= one_run(kind, ports[kind])
+                    if down := unreachable(args.cloud):
+                        print(f"Stopped: {down} is unreachable; {kind} run {number} not recorded.")
+                        return 3
+                    if provider_gave_up(row) and spare:
+                        os.environ["OFFENSIVEX_LLM_API_KEY"] = spare.pop(0)
+                        print("First API key spent: switched to the fallback key.", flush=True)
+                        continue  # the run that was cut short is run again, not recorded
+                    break
+                if provider_gave_up(row):
+                    print(
+                        f"Stopped: the model service gave up on every retry (rate limit or "
+                        f"quota?); {kind} run {number} not recorded. Run again later: "
+                        "recorded runs are kept."
+                    )
+                    return 4
                 with out.open("a", encoding="utf-8") as file:
                     file.write(json.dumps(row) + "\n")
                 confirmed = sum(f["status"] == "confirmed" for f in row["findings"])

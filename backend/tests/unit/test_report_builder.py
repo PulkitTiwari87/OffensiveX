@@ -195,3 +195,94 @@ def test_only_a_completed_assessment_may_say_nothing_went_unchecked(status: str 
     section = md.split("## Findings\n", 1)[1].split("\n## ", 1)[0]
     assert ("Not checked items: none recorded" in section) is (status == "completed")
     assert ("may not have been, checked; see ## Coverage" in section) is (status != "completed")
+
+
+def _method_data(**overrides: Any) -> dict[str, Any]:
+    finding = {
+        "id": "f1",
+        "title": "Missing security header: X-Frame-Options",
+        "status": "confirmed",
+        "severity": "medium",
+        "risk_score": 3.75,
+        "detected_by": "security_header_scan",
+        "plain": "Another website can load this page invisibly.",
+        "fix": "Set the X-Frame-Options response header.",
+    }
+    evidence = {
+        "id": "e1",
+        "finding_id": "f1",
+        "kind": "request_response",
+        "excerpt": "Re-checked 'http://t/': 'X-Frame-Options' still missing.",
+        "agent": "investigation",
+        "tool": "security_header_scan",
+        "target": "http://t/",
+    }
+    tools = [
+        {
+            "agent": "vulnerability",
+            "tool": "security_header_scan",
+            "target": "http://t/",
+            "status": "completed",
+            "count": 1,
+        }
+    ]
+    data = _data(findings=[finding], evidence=[evidence], tools_used=tools)
+    data.update(overrides)
+    return data
+
+
+def test_report_says_which_agent_and_tool_found_each_finding_and_how_to_fix_it() -> None:
+    md = render_markdown(_method_data())
+    section = md.split("## How Each Finding Was Found")[1].split("\n## ")[0]
+    assert r"Detected by tool: `security\_header\_scan`" in section
+    assert "What this means: Another website can load this page invisibly" in section
+    assert r"Investigation agent ran `security\_header\_scan` on `http://t/`" in section
+    assert "still missing" in section
+    assert r"How to fix: Set the X\-Frame\-Options response header\." in section
+    tools = md.split("## Tools Used")[1].split("\n## ")[0]
+    assert r"Vulnerability agent: `security\_header\_scan` on `http://t/` (completed) x1" in tools
+    assert "does not run exploits" in tools
+
+
+def test_a_finding_without_fixed_advice_says_so() -> None:
+    data = _method_data()
+    data["findings"][0]["fix"] = None
+    assert "no fixed advice exists for this finding class" in render_markdown(data)
+
+
+def test_hostile_target_and_excerpt_cannot_break_the_method_sections() -> None:
+    data = _method_data()
+    data["evidence"][0]["target"] = "http://t/`\n# Owned"
+    data["evidence"][0]["excerpt"] = "```\n# Owned\n<script>x</script>"
+    md = render_markdown(data)
+    method = md.split("## How Each Finding Was Found")[1].split("## Confirmed Vulnerabilities")[0]
+    assert "\n# Owned" not in md
+    assert "<script>" not in method
+
+
+def test_reports_stored_before_the_method_sections_have_neither() -> None:
+    md = render_markdown(_data())
+    assert "How Each Finding Was Found" not in md
+    assert "## Tools Used" not in md
+
+
+def test_no_recorded_tool_call_is_stated() -> None:
+    assert "No tool call was recorded." in render_markdown(_method_data(tools_used=[]))
+
+
+@pytest.mark.parametrize(
+    ("request_data", "shown"),
+    [
+        ({"url": "http://h.test/x?token=SECRET#frag"}, "http://h.test/x"),
+        ({"url": "https://user:SECRET@h.test:8443/a/b"}, "https://h.test:8443/a/b"),
+        ({"url": "http://h.test:99999/p"}, "http://h.test/p"),
+        ({"hostname": "h.test"}, "h.test"),
+        ({"cidr": "10.0.0.0/8"}, None),
+    ],
+)
+def test_a_tool_calls_address_drops_credentials_query_and_fragment(
+    request_data: dict[str, Any], shown: str | None
+) -> None:
+    from offensivex.reporting.builder import _address
+
+    assert _address(request_data) == shown

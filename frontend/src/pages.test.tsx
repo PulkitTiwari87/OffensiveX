@@ -84,7 +84,7 @@ describe("login", () => {
       "GET /auth/me": json(401, { detail: "Authentication required." }),
       "POST /auth/login": json(401, { detail: "Invalid username or password." }),
     });
-    mount("/");
+    mount("/login");
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Username"), "alice");
     await user.type(screen.getByLabelText("Password"), "wrong");
@@ -105,7 +105,7 @@ describe("login", () => {
       "GET /system/status": SYSTEM,
       "GET /overview": EMPTY_OVERVIEW,
     });
-    mount("/");
+    mount("/login");
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Username"), "alice");
     await user.type(screen.getByLabelText("Password"), "pw");
@@ -113,6 +113,52 @@ describe("login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(await screen.findByText(/No LLM is configured/)).toBeInTheDocument();
     expect(screen.getByText(/Nothing has run yet/)).toBeInTheDocument();
+  });
+});
+
+describe("public landing and routing", () => {
+  const signedOut = { "GET /auth/me": json(401, { detail: "Authentication required." }) };
+
+  it("shows the landing page at / when signed out, with a sign-in link and no storage writes", async () => {
+    setupFetch(signedOut);
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    mount("/");
+    expect(await screen.findByRole("heading", { level: 1, name: /Know what an attacker could reach next/ })).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /Sign in/ });
+    expect(links.length).toBeGreaterThan(0);
+    for (const l of links) expect(l).toHaveAttribute("href", "/login");
+    expect(screen.getAllByText(/Illustrative example/).length).toBeGreaterThan(0);
+    // the old "Console preview" mock was replaced by the radial hero
+    expect(document.querySelector(".lp-preview")).toBeNull();
+    expect(screen.queryByText(/Illustrative example with sample numbers/)).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    setItem.mockRestore();
+  });
+
+  it("shows documented stats, a six-node capability ring and a four-stage loop", async () => {
+    setupFetch(signedOut);
+    mount("/");
+    const stats = await screen.findByLabelText("Documented facts");
+    for (const [n, l] of [["7", "agents"], ["6", "validation checks"], ["4", "finding classes"], ["3", "research models"]])
+      expect(within(stats).getByText(n).parentElement).toHaveTextContent(`${n} ${l}`);
+    expect(within(screen.getByRole("list", { name: "Capabilities" })).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(screen.getByRole("list", { name: "Stages" })).getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByRole("heading", { level: 2, name: /Models trained on public NVD data/ })).toBeInTheDocument();
+  });
+
+  it("redirects unknown routes to the sign-in form when signed out", async () => {
+    setupFetch(signedOut);
+    mount("/nope");
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to home" })).toHaveAttribute("href", "/");
+  });
+
+  it("redirects /login to the overview when signed in", async () => {
+    setupFetch({ "GET /auth/me": me("analyst"), "GET /system/status": SYSTEM, "GET /overview": EMPTY_OVERVIEW });
+    mount("/login");
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   });
 });
 
@@ -564,5 +610,67 @@ describe("report page", () => {
     expect(screen.getByText("Stage failed: investigation — provider error")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("tab", { name: "Markdown" }));
     expect(screen.getByText("# Report")).toBeInTheDocument();
+  });
+});
+
+describe("report page: how findings were found", () => {
+  const report = (content_json: Record<string, unknown>) => ({
+    "GET /auth/me": me("viewer"),
+    "GET /reports/r2": {
+      id: "r2",
+      assessment_id: "a1",
+      formats: ["json", "markdown"],
+      provenance: {},
+      content_markdown: "# Report",
+      generated_at: "2026-01-01T00:00:00Z",
+      content_json,
+    },
+  });
+  const finding = {
+    id: "f1",
+    title: "Missing security header: X-Frame-Options",
+    severity: "medium",
+    status: "confirmed",
+    risk_score: 3.75,
+    detected_by: "security_header_scan",
+    plain: "Another website can load this page invisibly.",
+    fix: "Set the X-Frame-Options response header.",
+  };
+
+  it("explains each finding in plain words, with the agent, tool, address and fix", async () => {
+    setupFetch(
+      report({
+        scope: { target_name: "lab" },
+        findings: [finding],
+        evidence: [
+          {
+            finding_id: "f1",
+            agent: "investigation",
+            tool: "security_header_scan",
+            target: "http://lab.test/",
+            excerpt: "Re-checked: still missing.",
+          },
+        ],
+        tools_used: [
+          { agent: "vulnerability", tool: "cors_scan", target: "http://lab.test/", status: "completed", count: 2 },
+        ],
+      }),
+    );
+    mount("/reports/r2");
+    expect(await screen.findByText("Another website can load this page invisibly.")).toBeInTheDocument();
+    expect(screen.getByText("How each finding was found")).toBeInTheDocument();
+    expect(screen.getByText(/Investigation agent ran/)).toBeInTheDocument();
+    expect(screen.getByText(/How to fix: Set the X-Frame-Options response header\./)).toBeInTheDocument();
+    expect(screen.getByText("Tools used")).toBeInTheDocument();
+    expect(screen.getByText("cors_scan")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "/api/v1/reports/r2/pdf");
+  });
+
+  it("does not invent these sections for a report stored before they existed", async () => {
+    setupFetch(report({ scope: { target_name: "lab" }, findings: [{ ...finding, plain: undefined }] }));
+    mount("/reports/r2");
+    expect(await screen.findByText("Missing security header: X-Frame-Options")).toBeInTheDocument();
+    expect(screen.queryByText("How each finding was found")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tools used")).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,196 @@
+/* ===== Effects layer: restrained =====
+   One warm-neutral tint and no more. Ideas borrowed from 21st.dev, kept quiet:
+   - Card spotlight: a faint glow and a lit edge that follow the pointer (position set by effects.ts).
+   - Scroll reveal: cards rise a few pixels as they enter the viewport (CSS scroll timeline, no JS).
+   - Hero entrance: the first screen settles in once, in sequence.
+   - Engine marquee: a slow, low-contrast ticker.
+   - Scroll progress: one hairline at the top of the landing page.
+   Loaded after styles.css, so these rules win by specificity (html body prefix), not by order. */
+
+@property --spot {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+:root {
+  --fx-tint: 233 225 211; /* the page's own text colour, so the glow never adds a hue */
+}
+
+/* ---------- cards: one soft corner gradient, a lit edge on hover ---------- */
+html body :is(
+    .lp .mlp-card,
+    .lp .lp-tool,
+    .lp .lp-fstep,
+    .lp .lp-decision,
+    .lp .lp-why li,
+    .lp .lp-pipe li,
+    .lp .lp-modes,
+    .lp .lp-limits,
+    .lp .mlp-panel,
+    .panel:not(.nested),
+    .stat,
+    .login-card,
+    .auth-card
+  ) {
+  position: relative;
+  border-color: transparent;
+  background-color: var(--panel);
+  background-origin: border-box;
+  background-image:
+    /* pointer glow, inside the card */
+    radial-gradient(360px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--fx-tint) / calc(0.06 * var(--spot))), transparent 65%),
+    /* resting corner gradient */
+    radial-gradient(circle 420px at 0% 0%, rgb(var(--fx-tint) / 0.045), transparent 65%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.03), rgb(255 255 255 / 0.008)),
+    /* pointer glow, in the border only */
+    radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--fx-tint) / calc(0.5 * var(--spot))), transparent 70%),
+    /* resting border */
+    linear-gradient(var(--hairline), var(--hairline));
+  background-clip: padding-box, padding-box, padding-box, border-box, border-box;
+  transition:
+    --spot 0.5s var(--ease),
+    transform 0.5s var(--ease),
+    box-shadow 0.5s var(--ease);
+}
+
+@media (hover: hover) {
+  html body :is(
+      .lp .mlp-card,
+      .lp .lp-tool,
+      .lp .lp-fstep,
+      .lp .lp-decision,
+      .lp .lp-why li,
+      .lp .lp-pipe li,
+      .lp .lp-modes,
+      .lp .lp-limits,
+      .lp .mlp-panel,
+      .panel:not(.nested),
+      .stat,
+      .login-card,
+      .auth-card
+    ):hover {
+    --spot: 1;
+    border-color: transparent;
+  }
+}
+
+/* ---------- a single, still glow at the top of the page ---------- */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(70vmax 42vmax at 50% -12%, rgb(var(--fx-tint) / 0.05), transparent 70%);
+}
+
+/* ---------- landing: cards rise a few pixels as they scroll into view ---------- */
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@supports (animation-timeline: view()) {
+  .lp .mlp-card,
+  .lp .lp-tool,
+  .lp .lp-fstep,
+  .lp .lp-why li,
+  .lp .lp-pipe li {
+    animation: fx-rise linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+
+/* ---------- landing: the first screen settles in, once ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .lp-hero .lp-h1,
+  .lp-hero .lp-intro,
+  .lp-hero .lp-intro-actions,
+  .lp-hero-foot {
+    animation: fx-rise 0.9s var(--ease) backwards;
+  }
+  .lp-hero .lp-intro {
+    animation-delay: 0.1s;
+  }
+  .lp-hero .lp-intro-actions {
+    animation-delay: 0.2s;
+  }
+  .lp-hero-foot {
+    animation-delay: 0.3s;
+  }
+}
+
+/* ---------- marquee of the engines behind the tools ---------- */
+.lp-marquee {
+  --gap: 10px;
+  display: flex;
+  overflow: hidden;
+  margin: 28px 0 24px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.lp-marquee-track {
+  display: flex;
+  flex: none;
+  gap: var(--gap);
+  padding-right: var(--gap);
+  animation: fx-marquee 60s linear infinite;
+}
+.lp-marquee:hover .lp-marquee-track {
+  animation-play-state: paused;
+}
+.lp-marquee-track span {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+@keyframes fx-marquee {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---------- scroll progress: one hairline (Chromium and Safari; ignored elsewhere) ---------- */
+@supports (animation-timeline: scroll()) {
+  body:has(.lp)::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 1px;
+    z-index: 60;
+    transform-origin: 0 50%;
+    background: rgb(var(--fx-tint) / 0.55);
+    animation: fx-progress linear both;
+    animation-timeline: scroll(root);
+  }
+  @keyframes fx-progress {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp .mlp-card,
+  .lp .lp-tool,
+  .lp .lp-fstep,
+  .lp .lp-why li,
+  .lp .lp-pipe li,
+  body::after,
+  .lp-marquee-track {
+    animation: none !important;
+  }
+  .lp-marquee {
+    overflow-x: auto;
+  }
+}

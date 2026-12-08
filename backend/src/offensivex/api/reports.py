@@ -10,15 +10,18 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from offensivex.api.deps import get_db_session, get_request_id, require_permission
 from offensivex.auth.permissions import Permission
 from offensivex.auth.principal import Principal
+from offensivex.core.errors import NotFoundError
 from offensivex.db import models
+from offensivex.reporting.builder import render_markdown
 from offensivex.reporting.export import ExportFormat, build_export
+from offensivex.reporting.pdf import render_pdf
 from offensivex.services import audit
 from offensivex.services import reports as reports_service
 from offensivex.services.assessments import get_assessment
@@ -100,6 +103,31 @@ def get_report(
     session: Annotated[Session, Depends(get_db_session)],
 ) -> models.Report:
     return reports_service.get_report(session, report_id)
+
+
+@detail_router.get(
+    "/{report_id}/pdf",
+    response_class=Response,
+    dependencies=[Depends(require_permission(Permission.DATA_READ))],
+)
+def get_report_pdf(
+    report_id: UUID,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> Response:
+    """The stored report as a PDF, drawn from its own Markdown (never regenerated, so it
+    matches the other formats). Every report can have one; nothing is stored for it."""
+    report = reports_service.get_report(session, report_id)
+    markdown = report.content_markdown
+    if markdown is None and report.content_json is not None:
+        markdown = render_markdown(report.content_json)
+    if markdown is None:
+        raise NotFoundError("This report holds no content to draw a PDF from.")
+    pdf = render_pdf(markdown, report.content_json)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="report-{report_id}.pdf"'},
+    )
 
 
 @export_router.get("/{fmt}")

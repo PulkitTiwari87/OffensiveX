@@ -233,6 +233,35 @@ def test_validation_agent_confirms_finding(session: Session) -> None:
         server.shutdown()
 
 
+def test_validation_prompt_says_what_confirmed_and_rejected_mean(session: Session) -> None:
+    """A model that read "condition holds" as "the page is fine" rejected real flaws."""
+
+    class _Recording(_ScriptedLLMProvider):
+        prompts: list[str] = []
+
+        async def generate_structured(self, *, prompt: str, schema: type, **params: Any) -> Any:
+            self.prompts.append(prompt)
+            return await super().generate_structured(prompt=prompt, schema=schema, **params)
+
+    assessment, finding = _make_investigating_finding(
+        session, "http://localhost:1/", validation_enabled=True
+    )
+    llm = _Recording([AgentStep(action="finish", output={"outcome": "unresolved", "notes": "-"})])
+
+    run_validation_agent(
+        session,
+        llm_provider=llm,
+        tool_registry=ToolRegistry(allow_private_targets=True),
+        assessment=assessment,
+        agent_run=_agent_run(session, assessment),
+        finding=finding,
+    )
+
+    assert "confirmed_when" in llm.prompts[0] and "rejected_when" in llm.prompts[0]
+    assert "the flaw in `check` is missing" in llm.prompts[0]
+    assert "the flaw in `check` is present" in llm.prompts[0]
+
+
 def test_validation_agent_rejects_finding_when_condition_no_longer_holds(
     session: Session,
 ) -> None:

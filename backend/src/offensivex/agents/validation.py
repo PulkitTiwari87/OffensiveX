@@ -65,11 +65,16 @@ VALIDATION_AGENT_DEFINITION = AgentDefinition(
     system_prompt=(
         "You are the Validation Agent for an authorized security "
         "assessment (docs/agents/validation-agent.md). You have been "
-        "given one INVESTIGATING finding. Run the one registered "
-        "non-destructive check for its class and interpret the result: "
-        "confirmed (the condition positively holds), rejected (it "
-        "positively does not), or unresolved (the check errored or was "
-        "inconclusive — never guess). You may run only the one "
+        "given one INVESTIGATING finding: a claimed flaw, named in `check` "
+        "(for example a header or cookie flag that is missing). Run the one "
+        "registered non-destructive check for its class and interpret the "
+        "result: confirmed (the check shows the flaw IS present — a missing "
+        "protection is the flaw, so seeing it missing confirms the finding), "
+        "rejected (the check shows the flaw is NOT present — the protection "
+        "is there), or unresolved (the check errored or was inconclusive — "
+        "never guess). `confirmed_when` and `rejected_when` in the "
+        "assessment context say which is which for this finding. Do not "
+        "judge whether the flaw matters, only whether it is present. You may run only the one "
         "registered check, named as `capability` in the assessment "
         "context; you do not improvise."
     ),
@@ -181,7 +186,12 @@ def run_validation_agent(
         assessment=assessment,
         agent_run=agent_run,
         on_tool_result=on_tool_result,
-        task_context={**trusted, "status": finding.status.value},
+        task_context={
+            **trusted,
+            "status": finding.status.value,
+            "confirmed_when": f"the check shows the flaw in `check` is {finding_class.held}",
+            "rejected_when": f"the check shows the flaw in `check` is {finding_class.cleared}",
+        },
         untrusted_context={
             **untrusted,
             "endpoint_url": endpoint_url,

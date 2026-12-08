@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>OffensiveX trailer (tall)</title>
+    <script src="gsap.min.js"></script>
+    <style>
+      /* Tokens copied from frontend/src/styles.css lines 10-24 (dark theme). One neutral tint only. */
+      /* Open-license fonts shipped with Hyperframes (OFL texts in fonts/), so the render never substitutes a font. */
+      @font-face { font-family: "Inter"; font-weight: 400; src: url("fonts/Inter-400.woff2") format("woff2"); font-display: block; }
+      @font-face { font-family: "Inter"; font-weight: 700; src: url("fonts/Inter-700.woff2") format("woff2"); font-display: block; }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("fonts/JetBrainsMono-400.woff2") format("woff2"); font-display: block; }
+      @font-face { font-family: "EB Garamond"; font-weight: 400; src: url("fonts/EBGaramond-400.woff2") format("woff2"); font-display: block; }
+      :root {
+        --bg: #12100d;
+        --panel: #181511;
+        --raised: #1f1b16;
+        --line: #2f2a22;
+        --line2: #4a4338;
+        --text: #e9e1d3;
+        --text2: #b3aa9b;
+        --text3: #8f877a;
+        --on: #14110d;
+        --sans: "Inter", sans-serif;
+        --mono: "JetBrains Mono", monospace;
+        --serif: "EB Garamond", serif;
+        --min: 44px;
+        --cap: 60px;
+        --h1: 112px;
+        --h2: 76px;
+        --pad: 120px;
+      }
+      #root.tall {
+        --min: 64px;
+        --cap: 80px;
+        --h1: 132px;
+        --h2: 104px;
+        --pad: 72px;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: var(--min);
+        line-height: 1.35;
+      }
+      .scene { position: absolute; inset: 0; }
+      .frame { position: absolute; inset: 36px; border: 1px solid var(--line); pointer-events: none; }
+      .col {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column; justify-content: center;
+        padding: 0 var(--pad);
+        gap: 56px;
+      }
+      #root.tall .col { gap: 72px; }
+      .h1 { font-size: var(--h1); line-height: 1.04; font-weight: 600; letter-spacing: -0.035em; max-width: 1500px; }
+      #root.tall .h1 { max-width: 940px; }
+      .h2 { font-size: var(--h2); line-height: 1.06; font-weight: 600; letter-spacing: -0.03em; }
+      .dim { color: var(--text2); }
+      .t3 { color: var(--text3); }
+      .cap {
+        position: absolute; left: var(--pad); right: var(--pad);
+        bottom: 84px; text-align: center;
+        font-size: var(--cap); font-weight: 600; letter-spacing: -0.025em; line-height: 1.1;
+      }
+      #root.tall .cap { bottom: 150px; }
+      /* scene 1 */
+      .field {
+        position: relative;
+        width: 1180px; max-width: 100%;
+        height: 150px;
+        display: flex; align-items: center; gap: 36px;
+        padding: 0 44px;
+        background: var(--panel);
+        border: 1px solid var(--line2);
+        border-radius: 14px;
+      }
+      #root.tall .field { width: 100%; height: 200px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; }
+      .flabel { color: var(--text3); }
+      .ftext { position: relative; font-family: var(--mono); font-size: var(--min); white-space: pre; height: 1.4em; }
+      #root.tall .ftext { font-size: 56px; }
+      .ftext span { display: inline-block; }
+      #caret { position: absolute; left: 0; top: 0.12em; width: 4px; height: 1.1em; background: var(--text); }
+      .chip {
+        align-self: flex-start;
+        display: inline-flex; align-items: center; gap: 22px;
+        padding: 18px 34px 18px 26px;
+        border: 1px solid var(--line2); border-radius: 999px;
+        background: var(--panel);
+      }
+      .chip svg { width: 1em; height: 1em; flex: none; }
+      /* scene 2 */
+      .pills { display: flex; gap: 28px; flex-wrap: wrap; }
+      .pill {
+        padding: 14px 38px;
+        border: 1px solid var(--line2); border-radius: 999px;
+        background: var(--panel);
+        color: var(--text);
+      }
+      /* svg layers */
+      svg.full { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible; }
+      svg text { font-family: var(--sans); }
+      svg text.m { font-family: var(--mono); }
+      /* scene 4 */
+      .s4head { position: absolute; left: var(--pad); top: 100px; }
+      #root.tall .s4head { top: 130px; max-width: 900px; }
+      .bignum { font-size: 250px; font-weight: 600; letter-spacing: -0.05em; line-height: 0.9; }
+      #root.tall .bignum { font-size: 190px; }
+      .grid17 { position: absolute; display: grid; gap: 16px; }
+      .cell { border: 3px solid var(--line); border-radius: 12px; background: transparent; opacity: 0.4; }
+      .cell.work { border: 3px solid var(--text2); background: var(--raised); opacity: 1; }
+      .cell.mocked { border: 3px dashed var(--text3); background: transparent; opacity: 1; }
+      .cell.partial { border: 3px dotted var(--text3); background: transparent; opacity: 1; }
+      .cell.exp { border: 6px double var(--text3); background: transparent; opacity: 1; }
+      .ticker { position: absolute; left: 0; width: 1080px; overflow: hidden; white-space: nowrap; color: var(--text3); }
+      .ticker div { display: inline-block; }
+      .ticker span { margin-right: 70px; }
+      /* scene 5 */
+      .risk { position: absolute; display: flex; align-items: center; gap: 36px; }
+      .risknum { font-size: 130px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; }
+      #root.tall .risknum { font-size: 170px; }
+      /* scene 6 */
+      .matrix { position: absolute; display: grid; }
+      .mh { color: var(--text2); }
+      .mc {
+        display: flex; align-items: center; justify-content: center;
+        border: 1px solid var(--line2); border-radius: 12px;
+        font-size: 72px; font-weight: 600; letter-spacing: -0.03em;
+      }
+      #root.tall .mc { font-size: 88px; }
+      .mr { color: var(--text2); margin-top: 30px; }
+      .mh { margin-bottom: 4px; }
+      /* scene 7 */
+      .endcol { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; text-align: center; }
+      .word { font-family: var(--serif); font-size: 170px; letter-spacing: 0.05em; font-weight: 400; line-height: 1; }
+      #root.tall #s7l { font-size: 64px !important; }
+      .foot { position: absolute; left: 0; right: 0; bottom: 96px; text-align: center; color: var(--text3); }
+      #root.tall .foot { bottom: 150px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" class="tall" data-composition-id="main" data-start="0" data-duration="40" data-width="1080" data-height="1920">
+      <!-- 0-4 : permission -->
+      <section class="clip scene" id="s1" data-start="0" data-duration="4">
+        <div class="frame"></div>
+        <div class="col" id="s1c">
+          <h1 class="h1" id="s1h">Every scan starts with permission.</h1>
+          <div class="field" id="field"><span class="flabel">Scope</span><div class="ftext" id="ftext"><i id="caret" data-layout-allow-occlusion></i></div></div>
+          <div class="chip" id="chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#e9e1d3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
+            <span>Authorization: approved</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4-9 : promise -->
+      <section class="clip scene" id="s2" data-start="4" data-duration="5">
+        <div class="frame"></div>
+        <div class="col" id="s2c">
+          <h1 class="h1"><span id="s2a" style="display:block">Autonomous pentesting.</span><span id="s2b" class="dim" style="display:block">On a leash.</span></h1>
+          <div class="pills">
+            <span class="pill" id="p1">Scoped</span>
+            <span class="pill" id="p2">Authorized</span>
+            <span class="pill" id="p3">Sandboxed engines</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9-17 : system -->
+      <section class="clip scene" id="s3" data-start="9" data-duration="8">
+        <div class="frame"></div>
+        <svg class="full" id="s3svg" viewBox="0 0 1080 1920"></svg>
+        <div class="h2" id="s3t" style="position:absolute;left:var(--pad);right:var(--pad);top:96px;text-align:center">Seven agents. One orchestrator.</div>
+        <div class="cap" id="s3cap">Every call. No exceptions.</div>
+      </section>
+
+      <!-- 17-24 : tools -->
+      <section class="clip scene" id="s4" data-start="17" data-duration="7">
+        <div class="frame"></div>
+        <h2 class="h2 s4head" id="s4h">Real scanners, honest status.</h2>
+        <div id="s4n" style="position:absolute"><div class="bignum">17</div><div class="dim" style="font-size:var(--cap);margin-top:6px">capabilities</div></div>
+        <div class="grid17" id="grid17"></div>
+        <div id="s4lab" style="position:absolute;font-size:var(--cap);font-weight:600;letter-spacing:-0.02em"></div>
+        <div class="ticker" id="ticker" data-layout-allow-overflow><div id="tickin" data-layout-allow-overflow></div></div>
+      </section>
+
+      <!-- 24-31 : attack graph -->
+      <section class="clip scene" id="s5" data-start="24" data-duration="7">
+        <div class="frame"></div>
+        <svg class="full" id="s5svg" viewBox="0 0 1080 1920"></svg>
+        <div class="risk" id="risk"><div class="risknum"><span id="riskv">0.0</span><span class="t3" style="font-size:0.42em"> / 10</span></div><div class="t3"><div>Risk</div><div>Unit-test example</div></div></div>
+        <div class="cap" id="s5a">Computed by a fixed formula, not a model.</div>
+        <div class="cap" id="s5b">No path found is not proof of safety.</div>
+      </section>
+
+      <!-- 31-36 : evidence -->
+      <section class="clip scene" id="s6" data-start="31" data-duration="5">
+        <div class="frame"></div>
+        <svg class="full" id="s6svg" viewBox="0 0 1080 1920"></svg>
+        <div class="matrix" id="matrix"></div>
+        <div class="cap" id="s6cap">ML is advisory. Off by default.</div>
+      </section>
+
+      <!-- 36-40 : end card -->
+      <section class="clip scene" id="s7" data-start="36" data-duration="4">
+        <div class="frame"></div>
+        <div class="endcol" id="s7c">
+          <svg id="mark" width="250" height="250" viewBox="0 0 48 48" fill="none"></svg>
+          <div class="word" id="s7w">OffensiveX</div>
+          <div class="dim" id="s7l" style="font-size:var(--cap);font-weight:500;letter-spacing:-0.02em">Authorized assessments only.</div>
+        </div>
+        <div class="foot" id="s7f">[repo or URL]</div>
+      </section>
+    </div>
+
+    <script>
+      Promise.all([
+        document.fonts.load('400 44px "Inter"'), document.fonts.load('700 44px "Inter"'),
+        document.fonts.load('400 44px "JetBrains Mono"'), document.fonts.load('400 44px "EB Garamond"'),
+      ]).then(function () {
+      const FMT = "tall";
+      const T = FMT === "tall";
+      const W = 1080, H = 1920;
+      const NS = "http://www.w3.org/2000/svg";
+      const C = { bg: "#12100d", panel: "#181511", raised: "#1f1b16", line: "#2f2a22", line2: "#4a4338", text: "#e9e1d3", t2: "#b3aa9b", t3: "#8f877a", on: "#14110d" };
+      const MIN = T ? 64 : 44;
+
+      /* cubic-bezier(.22,1,.36,1) as a pure function, so every seek gives identical values */
+      function bez(x1, y1, x2, y2) {
+        return function (t) {
+          if (t <= 0 || t >= 1) return t;
+          let lo = 0, hi = 1, u = t;
+          for (let i = 0; i < 28; i++) {
+            const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+            if (Math.abs(x - t) < 1e-6) break;
+            if (x < t) lo = u; else hi = u;
+            u = (lo + hi) / 2;
+          }
+          return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+        };
+      }
+      const EASE = bez(0.22, 1, 0.36, 1);
+      const tl = gsap.timeline({ paused: true, defaults: { ease: EASE } });
+
+      const $ = (id) => document.getElementById(id);
+      const cv = document.createElement("canvas").getContext("2d");
+      const measure = (s, font) => { cv.font = font; return cv.measureText(s).width; };
+      function mk(tag, attrs, parent) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+      }
+      function tx(parent, x, y, s, o) {
+        o = o || {};
+        const e = mk("text", { x, y, "font-size": o.size || MIN, fill: o.fill || C.text, "text-anchor": o.anchor || "start", "font-weight": o.weight || 400, "dominant-baseline": "central" }, parent);
+        if (o.mono) e.setAttribute("class", "m");
+        e.textContent = s;
+        return e;
+      }
+      function rev(el, t, d, y) { tl.fromTo(el, { opacity: 0, y: y == null ? 16 : y }, { opacity: 1, y: 0, duration: d || 0.8 }, t); }
+      function out(el, t, d) { tl.to(el, { opacity: 0, duration: d || 0.4, ease: "none" }, t); }
+      function drawPath(p, t, d, ease) {
+        const len = p.getTotalLength();
+        p.setAttribute("stroke-dasharray", len + " " + len);
+        tl.fromTo(p, { strokeDashoffset: len }, { strokeDashoffset: 0, duration: d, ease: ease || EASE }, t);
+      }
+
+      /* ---------- S1: permission (0-4) ---------- */
+      const SCOPE = "domain:example.test@443";
+      const ft = $("ftext");
+      const chars = [];
+      for (const ch of SCOPE) {
+        const s = document.createElement("span");
+        s.textContent = ch;
+        s.style.opacity = 0;
+        ft.appendChild(s);
+        chars.push(s);
+      }
+      const caret = $("caret");
+      const fsz = T ? 56 : 44;
+      const ffam = getComputedStyle(ft).fontFamily; // the renderer may substitute generic families, so measure with the same stack the DOM uses
+      tl.set(caret, { x: 0, opacity: 1 }, 0);
+      tl.set(caret, { opacity: 0 }, 0.4).set(caret, { opacity: 1 }, 0.7);
+      for (let i = 0; i < chars.length; i++) {
+        const at = 0.9 + i * 0.04;
+        tl.set(chars[i], { opacity: 1 }, at);
+        tl.set(caret, { x: measure(SCOPE.slice(0, i + 1), fsz + "px " + ffam) + 3 }, at);
+      }
+      tl.set(caret, { opacity: 0 }, 2.2).set(caret, { opacity: 1 }, 2.5);
+      rev("#s1h", 0.3, 0.8);
+      rev("#chip", 1.9, 0.5, 12);
+      out("#s1c", 3.65, 0.35);
+
+      /* ---------- S2: promise (4-9) ---------- */
+      rev("#s2a", 4.2, 0.8);
+      rev("#s2b", 4.5, 0.8);
+      [["#p1", 5.2], ["#p2", 5.7], ["#p3", 6.2]].forEach(([id, t]) => tl.fromTo(id, { opacity: 0, x: -40 }, { opacity: 1, x: 0, duration: 0.7 }, t));
+      out("#s2c", 8.6);
+
+      /* ---------- S3: system (9-17) ---------- */
+      const s3 = $("s3svg");
+      const g3a = mk("g", {}, s3); // ring or bus
+      const g3b = mk("g", {}, s3); // tool-call path
+      const AGENTS = ["Recon", "Vulnerability", "Investigation", "Validation", "Attack Graph", "Risk", "Reporting"];
+      tl.fromTo("#s3t", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.8 }, 9.1);
+      if (!T) {
+        const cx = 960, cy = 575, rx = 560, ry = 260;
+        const spokes = [], nodes = [], labs = [];
+        AGENTS.forEach((a, k) => {
+          const th = ((-90 + (360 * k) / 7) * Math.PI) / 180;
+          const x = cx + rx * Math.cos(th), y = cy + ry * Math.sin(th);
+          spokes.push(mk("path", { d: "M" + cx + " " + cy + " L" + x.toFixed(1) + " " + y.toFixed(1), stroke: C.line2, "stroke-width": 2, fill: "none" }, g3a));
+          const dot = mk("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: 11, fill: C.text }, g3a);
+          const c = Math.cos(th);
+          let lab;
+          if (k === 0) lab = tx(g3a, x, y - 46, a, { anchor: "middle" });
+          else if (c > 0.2) lab = tx(g3a, x + 26, y, a, { anchor: "start" });
+          else lab = tx(g3a, x - 26, y, a, { anchor: "end" });
+          nodes.push(dot); labs.push(lab);
+        });
+        const pill = mk("g", {}, g3a);
+        mk("rect", { x: cx - 200, y: cy - 52, width: 400, height: 104, rx: 52, fill: C.panel, stroke: C.text, "stroke-width": 2 }, pill);
+        tx(pill, cx, cy, "Orchestrator", { anchor: "middle", weight: 600 });
+        tl.fromTo(pill, { opacity: 0 }, { opacity: 1, duration: 0.6 }, 9.3);
+        spokes.forEach((p, i) => {
+          const t = 9.6 + i * 0.09;
+          drawPath(p, t, 0.5);
+          tl.fromTo([nodes[i], labs[i]], { opacity: 0 }, { opacity: 1, duration: 0.35 }, t + 0.25);
+        });
+      } else {
+        const sx = 120, y0 = 700, dy = 150;
+        const pill = mk("g", {}, g3a);
+        mk("rect", { x: 72, y: 470, width: 600, height: 120, rx: 60, fill: C.panel, stroke: C.text, "stroke-width": 2 }, pill);
+        tx(pill, 372, 530, "Orchestrator", { anchor: "middle", weight: 600 });
+        tl.fromTo(pill, { opacity: 0 }, { opacity: 1, duration: 0.6 }, 9.3);
+        const spine = mk("path", { d: "M" + sx + " 590 L" + sx + " " + (y0 + dy * 6), stroke: C.line2, "stroke-width": 2, fill: "none" }, g3a);
+        drawPath(spine, 9.6, 0.9);
+        AGENTS.forEach((a, k) => {
+          const y = y0 + k * dy, t = 9.6 + k * 0.09;
+          const stub = mk("path", { d: "M" + sx + " " + y + " L" + (sx + 70) + " " + y, stroke: C.line2, "stroke-width": 2, fill: "none" }, g3a);
+          const dot = mk("circle", { cx: sx, cy: y, r: 11, fill: C.text }, g3a);
+          const lab = tx(g3a, sx + 100, y, a, {});
+          tl.fromTo([stub, dot, lab], { opacity: 0 }, { opacity: 1, duration: 0.35 }, t + 0.25);
+        });
+      }
+      /* the tool-call path: Agent -> Tool Registry -> Scope Guard -> Sandbox */
+      const BOX = T
+        ? [{ n: "Agent", w: 360 }, { n: "Tool Registry", w: 540 }, { n: "Scope Guard", w: 480 }, { n: "Sandbox", w: 440 }]
+        : [{ n: "Agent", w: 240 }, { n: "Tool Registry", w: 400 }, { n: "Scope Guard", w: 380 }, { n: "Sandbox", w: 300 }];
+      const bh = T ? 120 : 104;
+      const P = [];
+      const arrowD = (x1, y1, x2, y2, vertical) => {
+        const hd = 14;
+        return vertical
+          ? "M" + x1 + " " + y1 + " L" + x2 + " " + y2 + " M" + (x2 - hd) + " " + (y2 - hd) + " L" + x2 + " " + y2 + " L" + (x2 + hd) + " " + (y2 - hd)
+          : "M" + x1 + " " + y1 + " L" + x2 + " " + y2 + " M" + (x2 - hd) + " " + (y2 - hd) + " L" + x2 + " " + y2 + " L" + (x2 - hd) + " " + (y2 + hd);
+      };
+      if (!T) {
+        const gap = 130;
+        const total = BOX.reduce((a, b) => a + b.w, 0) + gap * 3;
+        let x = (W - total) / 2;
+        BOX.forEach((b) => { b.x = x; b.cx = x + b.w / 2; b.cy = 500; x += b.w + gap; });
+        BOX.forEach((b, i) => {
+          if (i < 3) mk("path", { d: arrowD(b.x + b.w + 16, 500, BOX[i + 1].x - 16, 500, false), stroke: C.line2, "stroke-width": 2.5, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, g3b);
+        });
+        mk("path", { d: "M" + BOX[0].cx + " 660 L" + BOX[3].cx + " 660", stroke: C.line2, "stroke-width": 2, fill: "none" }, g3b);
+        BOX.forEach((b) => {
+          mk("path", { d: "M" + b.cx + " " + (b.cy + bh / 2) + " L" + b.cx + " 660", stroke: C.line, "stroke-width": 2 }, g3b);
+          const g = mk("g", {}, g3b);
+          b.rect = mk("rect", { x: b.x, y: b.cy - bh / 2, width: b.w, height: bh, rx: 16, fill: C.panel, stroke: C.line2, "stroke-width": 2 }, g);
+          tx(g, b.cx, b.cy, b.n, { anchor: "middle", weight: 600 });
+          b.g = g;
+          P.push({ x: b.cx, y: 660 });
+        });
+      } else {
+        const ys = [440, 700, 960, 1220];
+        mk("path", { d: "M110 " + ys[0] + " L110 " + ys[3], stroke: C.line2, "stroke-width": 2, fill: "none" }, g3b);
+        BOX.forEach((b, i) => { b.x = 190; b.cy = ys[i]; });
+        BOX.forEach((b, i) => {
+          if (i < 3) {
+            const xx = b.x + 70;
+            mk("path", { d: arrowD(xx, b.cy + bh / 2 + 16, xx, BOX[i + 1].cy - bh / 2 - 16, true), stroke: C.line2, "stroke-width": 2.5, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, g3b);
+          }
+        });
+        BOX.forEach((b) => {
+          mk("path", { d: "M110 " + b.cy + " L" + b.x + " " + b.cy, stroke: C.line, "stroke-width": 2 }, g3b);
+          const g = mk("g", {}, g3b);
+          b.rect = mk("rect", { x: b.x, y: b.cy - bh / 2, width: b.w, height: bh, rx: 16, fill: C.panel, stroke: C.line2, "stroke-width": 2 }, g);
+          tx(g, b.x + b.w / 2, b.cy, b.n, { anchor: "middle", weight: 600 });
+          b.g = g;
+          P.push({ x: 110, y: b.cy });
+        });
+      }
+      const reqLab = tx(g3b, T ? 72 : W / 2, T ? 300 : 330, "", { anchor: T ? "start" : "middle", mono: true });
+      const tag = tx(g3b, T ? BOX[2].x + BOX[2].w + 36 : BOX[2].cx, T ? BOX[2].cy : 750, "", { anchor: T ? "start" : "middle", fill: C.t2, weight: 600 });
+      const packet = mk("circle", { cx: 0, cy: 0, r: 16, fill: C.text }, g3b);
+      const stopBar = mk("rect", T ? { x: -38, y: -4, width: 76, height: 8, rx: 2, fill: C.text } : { x: -4, y: -38, width: 8, height: 76, rx: 2, fill: C.text }, g3b);
+
+      tl.fromTo(g3a, { opacity: 1 }, { opacity: 0, duration: 0.35, ease: "none" }, 12.0);
+      tl.to("#s3t", { opacity: 0, duration: 0.35, ease: "none" }, 12.0);
+      tl.fromTo(g3b, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "none" }, 12.2);
+      BOX.forEach((b, i) => tl.fromTo(b.g, { opacity: 0 }, { opacity: 1, duration: 0.5 }, 12.2 + i * 0.1));
+      tl.fromTo("#s3cap", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.7 }, 12.5);
+      tl.set(reqLab, { opacity: 0 }, 0).set(tag, { opacity: 0 }, 0).set(packet, { opacity: 0, x: P[0].x, y: P[0].y }, 0).set(stopBar, { opacity: 0, x: P[2].x, y: P[2].y }, 0);
+      // packet 1: example.test, in scope, reaches the sandbox
+      tl.set(reqLab, { textContent: "Request: example.test" }, 12.7).to(reqLab, { opacity: 1, duration: 0.3, ease: "none" }, 12.7);
+      tl.to(packet, { opacity: 1, duration: 0.2, ease: "none" }, 12.8);
+      tl.to(packet, { x: P[1].x, y: P[1].y, duration: 0.3, ease: "power1.inOut" }, 12.95);
+      tl.to(packet, { x: P[2].x, y: P[2].y, duration: 0.3, ease: "power1.inOut" }, 13.25);
+      tl.set(tag, { textContent: "In scope" }, 13.55).to(tag, { opacity: 1, duration: 0.2, ease: "none" }, 13.55);
+      tl.to(packet, { x: P[3].x, y: P[3].y, duration: 0.3, ease: "power1.inOut" }, 13.7);
+      tl.to(BOX[3].rect, { attr: { stroke: C.text }, duration: 0.2, ease: "none" }, 14.0);
+      tl.to([packet, reqLab, tag], { opacity: 0, duration: 0.25, ease: "none" }, 14.2);
+      tl.to(BOX[3].rect, { attr: { stroke: C.line2 }, duration: 0.2, ease: "none" }, 14.3);
+      // packet 2: 198.51.100.7 (RFC 5737), stopped at the Scope Guard, then held on screen
+      tl.set(reqLab, { textContent: "Request: 198.51.100.7" }, 14.5).to(reqLab, { opacity: 1, duration: 0.25, ease: "none" }, 14.5);
+      tl.set(packet, { x: P[0].x, y: P[0].y }, 14.5).to(packet, { opacity: 1, duration: 0.15, ease: "none" }, 14.5);
+      tl.to(packet, { x: P[1].x, y: P[1].y, duration: 0.3, ease: "power1.inOut" }, 14.65);
+      tl.to(packet, { x: P[2].x, y: P[2].y, duration: 0.3, ease: "power1.inOut" }, 14.95);
+      tl.to(stopBar, { opacity: 1, duration: 0.15, ease: "none" }, 15.25);
+      tl.to(packet, { opacity: 0.35, duration: 0.25, ease: "none" }, 15.25);
+      tl.set(tag, { textContent: "Refused" }, 15.25).to(tag, { opacity: 1, duration: 0.25, ease: "none" }, 15.25);
+      tl.to(BOX[2].rect, { attr: { stroke: C.text, "stroke-width": 4 }, duration: 0.25, ease: "none" }, 15.25);
+      out("#s3svg", 16.8, 0.2);
+      out("#s3cap", 16.8, 0.2);
+
+      /* ---------- S4: tools (17-24) ---------- */
+      const TOOLS = [
+        ["dns_resolution", "IMPLEMENTED"], ["http_probe", "IMPLEMENTED"], ["nmap_connect_scan", "VERIFIED"], ["katana_web_crawl", "IMPLEMENTED"],
+        ["security_header_scan", "TESTED"], ["cookie_flag_scan", "TESTED"], ["cors_scan", "TESTED"], ["tls_certificate_scan", "TESTED"],
+        ["testssl_configuration_scan", "IMPLEMENTED"], ["zap_passive_scan", "IMPLEMENTED"], ["hadolint", "IMPLEMENTED"], ["checkov", "IMPLEMENTED"],
+        ["syft", "IMPLEMENTED"], ["aws_checks", "MOCKED"], ["cve_version_match", "TESTED"], ["validation_checks", "PARTIAL"], ["ml_advisory", "EXPERIMENTAL"],
+      ]; // ToolsSection.tsx lines 19-35, same order
+      const STY = { IMPLEMENTED: "work", TESTED: "work", VERIFIED: "work", MOCKED: "mocked", PARTIAL: "partial", EXPERIMENTAL: "exp" };
+      const g17 = $("grid17");
+      const cols = T ? 5 : 6, cs = T ? 170 : 150;
+      g17.style.gridTemplateColumns = "repeat(" + cols + "," + cs + "px)";
+      g17.style.gridAutoRows = cs + "px";
+      if (T) { g17.style.left = (W - (cols * cs + (cols - 1) * 16)) / 2 + "px"; g17.style.top = "690px"; }
+      else { g17.style.left = "800px"; g17.style.top = "290px"; }
+      const cells = TOOLS.map(([n]) => {
+        const d = document.createElement("div");
+        d.className = "cell";
+        d.setAttribute("data-tool", n);
+        g17.appendChild(d);
+        return d;
+      });
+      const n4 = $("s4n"), lab4 = $("s4lab");
+      if (T) {
+        n4.style.left = "72px"; n4.style.top = "430px"; n4.style.display = "flex"; n4.style.alignItems = "baseline"; n4.style.gap = "32px";
+        lab4.style.left = "72px"; lab4.style.top = "1470px"; lab4.style.right = "72px"; lab4.style.fontSize = "64px";
+      } else { n4.style.left = "120px"; n4.style.top = "330px"; lab4.style.left = "800px"; lab4.style.top = "800px"; }
+      const tk = $("tickin"), tkr = $("ticker");
+      tkr.style.top = (T ? 1700 : 975) + "px";
+      tkr.style.fontSize = MIN + "px";
+      const ENG = ["Python standard library", "Nmap", "Katana", "OWASP ZAP", "testssl.sh", "Hadolint", "Checkov", "Syft", "boto3", "NVD import", "scikit-learn"];
+      tk.innerHTML = [0, 1].map(() => ENG.map((e) => "<span>" + e + "</span>").join("")).join("");
+      const tkW = ENG.reduce((a, e) => a + measure(e, "400 " + MIN + "px Inter") + 70, 0);
+      rev("#s4h", 17.2, 0.8);
+      tl.fromTo("#s4n", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.8 }, 17.5);
+      tl.fromTo(g17, { opacity: 0 }, { opacity: 1, duration: 0.7, ease: "none" }, 17.7);
+      tl.fromTo(tk, { x: 0 }, { x: -tkW, duration: 6.2, ease: "none" }, 17.4);
+      tl.fromTo(tkr, { opacity: 0 }, { opacity: 1, duration: 0.8, ease: "none" }, 17.4);
+      const STEPS = [
+        ["WORK", "14 working: IMPLEMENTED, TESTED, VERIFIED"],
+        ["MOCKED", "1 MOCKED · AWS checks"], ["PARTIAL", "1 PARTIAL · validation"], ["EXPERIMENTAL", "1 EXPERIMENTAL · ML advisory"],
+      ];
+      tl.set(lab4, { opacity: 0 }, 0);
+      STEPS.forEach(([st, label], si) => {
+        const t = 18.2 + si * 1.3;
+        cells.filter((c, i) => (st === "WORK" ? STY[TOOLS[i][1]] === "work" : TOOLS[i][1] === st)).forEach((c, j) => {
+          tl.set(c, { className: "cell " + (st === "WORK" ? "work" : STY[st]) }, t + j * 0.05);
+        });
+        tl.set(lab4, { textContent: label }, t);
+        tl.fromTo(lab4, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.45 }, t);
+      });
+      out("#s4h", 23.6); out("#s4n", 23.6); out(g17, 23.6); out(lab4, 23.6); out(tkr, 23.6);
+
+      /* ---------- S5: attack graph (24-31) ---------- */
+      const s5 = $("s5svg");
+      const node = (g, x, y, w, h, lines, style) => {
+        const gg = mk("g", {}, g);
+        const r = mk("rect", { x, y, width: w, height: h, rx: 16, fill: C.panel, stroke: style === "verified" ? C.text : C.t2, "stroke-width": style === "verified" ? 3.5 : 2.5 }, gg);
+        if (style === "potential") r.setAttribute("stroke-dasharray", "12 9");
+        lines.forEach((l, i) => tx(gg, x + w / 2, y + h / 2 + (i - (lines.length - 1) / 2) * (MIN * 1.25), l, { anchor: "middle", weight: 600 }));
+        return gg;
+      };
+      const edges = [], legend = [];
+      let sNode, tNodes;
+      const legendItem = (x, y, label, dashed, len) => {
+        const p = mk("path", { d: "M" + x + " " + y + " L" + (x + len) + " " + y, stroke: C.text, "stroke-width": 5 }, s5);
+        if (dashed) p.setAttribute("stroke-dasharray", "16 12");
+        legend.push(p, tx(s5, x + len + 30, y, label, { fill: C.t2 }));
+      };
+      if (!T) {
+        const sy = 470, ty = [260, 440, 620];
+        sNode = node(s5, 110, sy - 50, 600, 100, ["Unauthenticated access"], "base");
+        tNodes = [
+          node(s5, 1060, ty[0] - 50, 750, 100, ["Clickjacking-assisted action"], "verified"),
+          node(s5, 1060, ty[1] - 50, 750, 100, ["Data access"], "potential"),
+          node(s5, 1060, ty[2] - 50, 750, 100, ["Code execution"], "potential"),
+        ];
+        ty.forEach((y, i) => edges.push(mk("path", { d: "M710 " + sy + " C 880 " + sy + " 890 " + y + " 1060 " + y, fill: "none", stroke: C.text, "stroke-width": i === 0 ? 5 : 4 }, s5)));
+        legendItem(1060, 750, "Verified", false, 130);
+        legendItem(1060, 822, "Potential", true, 130);
+        const rk = $("risk"); rk.style.left = "110px"; rk.style.top = "730px";
+      } else {
+        const ty = [620, 860, 1070], th = 150, bx = 250, rails = [184, 140, 96];
+        sNode = node(s5, 72, 280, 936, 120, ["Unauthenticated access"], "base");
+        tNodes = [
+          node(s5, bx, ty[0] - 90, 758, 180, ["Clickjacking-", "assisted action"], "verified"),
+          node(s5, bx, ty[1] - th / 2, 758, th, ["Data access"], "potential"),
+          node(s5, bx, ty[2] - th / 2, 758, th, ["Code execution"], "potential"),
+        ];
+        ty.forEach((y, i) => edges.push(mk("path", { d: "M" + rails[i] + " 400 L" + rails[i] + " " + (y - 36) + " Q" + rails[i] + " " + y + " " + (rails[i] + 36) + " " + y + " L" + bx + " " + y, fill: "none", stroke: C.text, "stroke-width": i === 0 ? 6 : 5 }, s5)));
+        legendItem(72, 1230, "Verified", false, 100);
+        legendItem(560, 1230, "Potential", true, 100);
+        const rk = $("risk"); rk.style.left = "72px"; rk.style.top = "1310px";
+      }
+      // dashed edges are revealed through a mask (a dashed stroke cannot use dashoffset to draw)
+      edges.forEach((p, i) => {
+        if (i === 0) return;
+        const len = p.getTotalLength();
+        const id = "mk" + i;
+        const m = mk("mask", { id, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H }, mk("defs", {}, s5));
+        const mp = mk("path", { d: p.getAttribute("d"), fill: "none", stroke: "#fff", "stroke-width": 14 }, m);
+        mp.setAttribute("stroke-dasharray", len + " " + len);
+        p.setAttribute("stroke-dasharray", "16 12");
+        p.setAttribute("mask", "url(#" + id + ")");
+        p.__mask = mp; p.__len = len;
+      });
+      tl.fromTo(sNode, { opacity: 0 }, { opacity: 1, duration: 0.7 }, 24.3);
+      edges.forEach((p, i) => {
+        const t = 25.0 + i * 0.5;
+        if (p.__mask) tl.fromTo(p.__mask, { strokeDashoffset: p.__len }, { strokeDashoffset: 0, duration: 0.9 }, t);
+        else drawPath(p, t, 0.9);
+        tl.fromTo(tNodes[i], { opacity: 0 }, { opacity: 1, duration: 0.7 }, t + 0.6);
+      });
+      tl.fromTo(legend, { opacity: 0 }, { opacity: 1, duration: 0.6 }, 26.4);
+      tl.fromTo("#risk", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.7 }, 26.2);
+      const rv = { v: 0 };
+      tl.fromTo(rv, { v: 0 }, { v: 2.5, duration: 1.6, ease: "power2.out", onUpdate: () => { $("riskv").textContent = rv.v.toFixed(1); } }, 26.5);
+      tl.fromTo("#s5a", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.7 }, 26.0);
+      tl.to("#s5a", { opacity: 0, duration: 0.25, ease: "none" }, 28.4);
+      tl.fromTo("#s5b", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6 }, 28.65);
+      out("#s5svg", 30.8, 0.2); out("#risk", 30.8, 0.2); out("#s5b", 30.8, 0.2);
+
+      /* ---------- S6: evidence (31-36) ---------- */
+      const exploitRoc = [[0,0],[-0.002,0.028],[0.006,0.197],[0.018,0.346],[0.062,0.637],[0.078,0.721],[0.19,0.849],[0.291,0.95],[0.482,0.974],[0.486,0.974],[0.487,0.974],[0.498,0.974],[0.5,0.974],[0.502,0.976],[0.681,0.998],[0.688,0.998],[0.694,1.0],[0.887,1.0],[0.888,1.003],[0.893,1.003],[1.002,1.003],[1,1.003]];
+      const exploitPr = [[-0.0032,1.0009],[0.0145,1.0009],[0.0161,0.9955],[0.0273,0.7349],[0.0321,0.5087],[0.0418,0.33],[0.0514,0.321],[0.0546,0.3228],[0.098,0.2098],[0.1173,0.2007],[0.1478,0.1917],[0.1558,0.1844],[0.1687,0.1618],[0.1703,0.141],[0.1751,0.1347],[0.1767,0.1166],[0.2699,0.0633],[0.3181,0.0615],[0.6522,0.0289],[0.702,0.0289],[0.7438,0.0217],[0.8562,0.0127],[0.9478,0.0108],[0.9751,0.009],[0.9831,0.0054],[0.988,0.0081],[1.0024,0.0063]];
+      // mlCurves.data.ts lines 13 and 15 (traced from the saved plots, +/-0.01), clamped to the axes for drawing
+      const clamp = (v) => Math.min(1, Math.max(0, v));
+      const s6 = $("s6svg");
+      const chart = (x, y, w, h, pts, title, metric, sub) => {
+        const g = mk("g", {}, s6);
+        mk("rect", { x, y, width: w, height: h, fill: "none", stroke: C.line2, "stroke-width": 2, rx: 6 }, g);
+        for (let i = 1; i < 4; i++) {
+          mk("path", { d: "M" + (x + (w * i) / 4) + " " + y + " L" + (x + (w * i) / 4) + " " + (y + h) + " M" + x + " " + (y + (h * i) / 4) + " L" + (x + w) + " " + (y + (h * i) / 4), stroke: C.line, "stroke-width": 1.5 }, g);
+        }
+        if (title === "ROC") mk("path", { d: "M" + x + " " + (y + h) + " L" + (x + w) + " " + y, stroke: C.t3, "stroke-width": 2, "stroke-dasharray": "10 10" }, g);
+        const d = pts.map((p, i) => (i ? "L" : "M") + (x + clamp(p[0]) * w).toFixed(1) + " " + (y + (1 - clamp(p[1])) * h).toFixed(1)).join("");
+        const path = mk("path", { d, fill: "none", stroke: C.text, "stroke-width": 5, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+        const lg = mk("g", {}, s6);
+        tx(lg, x, y - 40, title, { fill: C.t2, weight: 600 });
+        tx(lg, x, y + h + 56, metric, { weight: 600, size: T ? 72 : 56 });
+        if (sub) { if (T) tx(lg, x, y + h + 130, sub, { fill: C.t3 }); else tx(lg, x + w, y + h + 56, sub, { fill: C.t3, anchor: "end" }); }
+        return { g, path, lg };
+      };
+      let ch1, ch2;
+      if (!T) { ch1 = chart(150, 270, 760, 480, exploitRoc, "ROC", "ROC-AUC 0.915", ""); ch2 = chart(1010, 270, 760, 480, exploitPr, "Precision-recall", "PR-AUC 0.077", "chance 0.003"); }
+      else { ch1 = chart(120, 260, 840, 430, exploitRoc, "ROC", "ROC-AUC 0.915", ""); ch2 = chart(120, 980, 840, 430, exploitPr, "Precision-recall", "PR-AUC 0.077", "chance 0.003"); }
+      const foot = tx(s6, T ? 120 : 150, T ? 1700 : 920, T ? "Traced from plots, ±0.01" : "Traced from saved plots, ±0.01", { fill: C.t3 });
+      tl.fromTo([ch1.g, ch2.g, ch1.lg, ch2.lg, foot], { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "none" }, 31.1);
+      drawPath(ch1.path, 31.15, 0.8, "power2.inOut");
+      drawPath(ch2.path, 31.25, 0.8, "power2.inOut");
+      tl.to([ch1.g, ch2.g, ch1.lg, ch2.lg, foot], { opacity: 0, duration: 0.25, ease: "none" }, 33.3);
+      // confusion heatmap of the exploit model (mlProof.data.ts line 138), single tint, opacity by log count
+      const CM = { tn: 32892, fp: 2695, fn: 29, tp: 75 };
+      const mx = $("matrix");
+      const lmax = Math.log10(CM.tn + 1);
+      const rowsM = [[CM.tn, CM.fp], [CM.fn, CM.tp]];
+      const mw = T ? 936 : 1180, cw = T ? 460 : 582, chh = T ? 230 : 160;
+      mx.style.left = (W - mw) / 2 + "px";
+      mx.style.top = (T ? 500 : 220) + "px";
+      mx.style.width = mw + "px";
+      mx.style.gridTemplateColumns = cw + "px " + cw + "px";
+      mx.style.columnGap = "16px";
+      let html = '<div class="mh">Not flagged</div><div class="mh">Flagged</div>';
+      [["Not exploited", 0], ["Exploited", 1]].forEach(([r, ri]) => {
+        html += '<div class="mr" style="grid-column:1 / span 2">' + r + "</div>";
+        rowsM[ri].forEach((v) => {
+          const a = 0.15 + 0.7 * (Math.log10(v + 1) / lmax);
+          html += '<div class="mc" style="height:' + chh + "px;background:rgba(233,225,211," + a.toFixed(3) + ");color:" + (a > 0.5 ? C.on : C.text) + '">' + v.toLocaleString("en-US") + "</div>";
+        });
+      });
+      mx.innerHTML = html;
+      tl.fromTo(mx, { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "none" }, 33.55);
+      tl.fromTo("#s6cap", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6 }, 33.8);
+      out(mx, 35.8, 0.2); out("#s6cap", 35.8, 0.2);
+
+      /* ---------- S7: end card (36-40) ---------- */
+      const mk7 = $("mark");
+      const ring = mk("circle", { cx: 24, cy: 24, r: 18, stroke: C.text, "stroke-width": 2.25, "stroke-linecap": "round", "stroke-dasharray": "95 18.1", transform: "rotate(-16 24 24)" }, mk7);
+      const x1 = mk("path", { d: "M14.5 14.5 33.5 33.5", stroke: C.text, "stroke-width": 3.5, "stroke-linecap": "round" }, mk7);
+      const x2 = mk("path", { d: "M14.5 33.5 38 10", stroke: C.text, "stroke-width": 3.5, "stroke-linecap": "round" }, mk7);
+      const dot = mk("circle", { cx: 39.5, cy: 8.5, r: 3.6, fill: C.text }, mk7);
+      const halo = mk("circle", { cx: 39.5, cy: 8.5, r: 6.4, stroke: C.text, "stroke-width": 1, opacity: 0.45 }, mk7);
+      tl.fromTo([ring, dot, halo], { opacity: 0 }, { opacity: 1, duration: 0.6 }, 36.3);
+      drawPath(x1, 36.4, 0.7); drawPath(x2, 36.6, 0.7);
+      rev("#s7w", 36.9, 0.8);
+      rev("#s7l", 37.4, 0.8);
+      tl.fromTo("#s7f", { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "none" }, 37.4);
+
+      window.__timelines["main"] = tl;
+      });
+    </script>
+  </body>
+</html>

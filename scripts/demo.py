@@ -65,7 +65,10 @@ def read_env() -> dict[str, str]:
             if "=" in line and not line.lstrip().startswith("#"):
                 k, _, v = line.partition("=")
                 env[k.strip()] = v.strip()
-    return {**env, **LLM_OVERRIDE}
+    # Shell variables win over .env (as they do for the backend), so a hosted-model key
+    # can stay out of every file: set OFFENSIVEX_LLM_* in the shell, then run the demo.
+    shell = {k: v for k, v in os.environ.items() if k.startswith("OFFENSIVEX_LLM_")}
+    return {**env, **shell, **LLM_OVERRIDE}
 
 
 def free_port(start: int) -> int:
@@ -146,6 +149,8 @@ def preflight() -> dict[str, str]:
             headers={
                 "Authorization": f"Bearer {env['OFFENSIVEX_LLM_API_KEY']}",
                 "Content-Type": "application/json",
+                # Some providers (Groq, behind Cloudflare) refuse urllib's default agent.
+                "User-Agent": "offensivex-demo-preflight",
             },
         )
         detail = ""

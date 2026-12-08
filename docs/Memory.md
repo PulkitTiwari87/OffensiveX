@@ -97,6 +97,8 @@ Scope is now checked on **host and port**, and connecting adapters validate **ev
 
 - Partial-phase work (2026-11-30, ADR-036 to ADR-039): Investigation output must cite the finding's evidence (`EV-…`, includes its own re-check) or the run fails; only adapters with a `retained()` method get a stored artifact (HTTP: masked headers, no body); a report records a `reporting` agent run, so anything asking "has this assessment started or failed" must use `Assessment.stage_runs`, not `agent_runs`; remediation stays fixed text; screenshot/browser evidence moved to P22. Validation checks are pinned by `tests/unit/test_validation_nondestructive.py`; a new check needs a review row in `security/validation.md`. Real-model pass mark and results: `roadmap/agent-evaluation.md` (never move the mark or rerun a recorded run).
 
+- Report PDF and explanations (ADR-040, 2026-12-06): `reporting/pdf.py` draws the PDF from the stored Markdown (never rebuild sections for it); reportlab is the optional `pdf` extra. `build_report_data` adds `findings[].detected_by/plain/fix`, `evidence[].agent/tool/target` and `tools_used`. Trap: a request's address in a report must go through `_address` (no credentials, query or fragment), and `test_failed_tool_calls_and_crawl_gaps_are_reported` pins that. Older stored reports lack the new keys, so renderers must treat them as optional.
+
 ## Unresolved questions for the project owner
 
 - Which LLM provider/model to run first for real verification (both an Anthropic and an OpenAI-compatible provider are implemented; neither is verified).

@@ -118,7 +118,13 @@ OFFENSIVEX_LLM_BASE_URL=http://localhost:11434/v1  OFFENSIVEX_LLM_MODEL=<model>
 
 Both inherit `llm/structured.py`: schema validation of every reply; retry only on
 timeout/connection error/408/409/429/5xx and on malformed or schema-invalid output;
-no retry on 4xx auth/request errors; capped exponential backoff (0.5 s, 1 s, … ≤ 8 s);
+no retry on 4xx auth/request errors; capped exponential backoff (0.5 s, 1 s, … ≤ 8 s),
+raised to the server's numeric `Retry-After` on a 429 (never more than 60 s, so a daily quota
+is not waited out; attempts stay bounded, 2026-12-05). The OpenAI-compatible provider also
+treats Groq's HTTP 400 `json_validate_failed` as a malformed reply, not a bad request, and
+puts a 4xx's short error code (never the message) in the error text. Measured 2026-12-05:
+a whole validated scan is about 20 000 tokens in 21 calls (largest call about 1 400 tokens),
+so free tiers fail on request *rate* and per-minute budgets, not on prompt size;
 truncated (`max_tokens`/`length`) replies are treated as malformed. Logs carry provider,
 model, attempt, latency, token counts and the error *class* — never prompts,
 completions, or credentials. Error messages never include the provider's response body.

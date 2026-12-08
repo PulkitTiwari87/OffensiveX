@@ -42,6 +42,10 @@ dev = [
 cloud = [
   "boto3>=1.34,<2",
 ]
+# Optional PDF report download. Without it only that one endpoint answers 503.
+pdf = [
+  "reportlab>=4,<5",
+]
 # Optional ML advisory layer (ADR-026). Pinned to the versions the artifacts were
 # trained with: a scikit-learn major.minor mismatch makes the loader refuse them.
 ml = [
@@ -101,7 +105,7 @@ disallow_untyped_defs = false
 
 # Optional ML extra: these libraries ship no stubs, and features.py is shared with the research notebooks.
 [[tool.mypy.overrides]]
-module = ["pandas", "joblib", "sklearn", "sklearn.*", "boto3", "boto3.*", "botocore.*"]
+module = ["pandas", "joblib", "sklearn", "sklearn.*", "boto3", "boto3.*", "botocore.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

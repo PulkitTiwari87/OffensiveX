@@ -14,6 +14,7 @@ Environment: `OFFENSIVEX_LLM_PROVIDER=openai|local`, `OFFENSIVEX_LLM_MODEL`,
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -30,6 +31,27 @@ from offensivex.llm.structured import (
 
 _DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
 _RETRYABLE_STATUS = frozenset({408, 409, 429})
+
+
+def _error_code(response: httpx.Response) -> str | None:
+    """The provider's short error code (e.g. `json_validate_failed`), if it sends one.
+
+    Only a short identifier is kept; the message and anything echoing the prompt are not.
+    """
+    try:
+        code = response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,60}", code) else None
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """Seconds the server asks us to wait (the numeric form of Retry-After), if any."""
+    try:
+        seconds = float(response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 class OpenAICompatProvider(StructuredProvider):
@@ -90,9 +112,15 @@ class OpenAICompatProvider(StructuredProvider):
             raise TransientLLMError(type(exc).__name__) from None
 
         if response.status_code in _RETRYABLE_STATUS or response.status_code >= 500:
-            raise TransientLLMError("http_error", response.status_code)
+            raise TransientLLMError("http_error", response.status_code, _retry_after(response))
         if response.status_code >= 400:
-            raise PermanentLLMError("http_error", response.status_code)
+            code = _error_code(response)
+            if response.status_code == 400 and code == "json_validate_failed":
+                # Groq: the model failed to produce valid JSON. Same as any malformed reply.
+                raise MalformedOutput("provider could not produce valid JSON")
+            raise PermanentLLMError(
+                f"http_error:{code}" if code else "http_error", response.status_code
+            )
 
         try:
             body = response.json()

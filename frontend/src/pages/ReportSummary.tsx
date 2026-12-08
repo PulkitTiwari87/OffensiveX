@@ -35,6 +35,96 @@ function coverageGaps(coverage: Row): string[] {
   ];
 }
 
+const agentLabel = (agent: unknown): string => {
+  const name = text(agent);
+  return name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} agent` : "An agent";
+};
+
+/** Per finding: the tool that detected it, each check that looked at it again, and the fix. */
+function Method({ findings, evidence }: { findings: Row[]; evidence: Row[] }) {
+  const byFinding = new Map<string, Row[]>();
+  for (const item of evidence) {
+    const key = text(item.finding_id);
+    byFinding.set(key, [...(byFinding.get(key) ?? []), item]);
+  }
+  return (
+    <Panel title="How each finding was found" nested>
+      <div className="stack-gap">
+        {findings.map((f, i) => (
+          <div key={text(f.id) || i}>
+            <strong>{text(f.title)}</strong> <Badge value={text(f.status)} />
+            <ul>
+              {text(f.detected_by) && (
+                <li>
+                  Detected by tool: <span className="mono">{text(f.detected_by)}</span>
+                </li>
+              )}
+              {(byFinding.get(text(f.id)) ?? []).map((e, j) => (
+                <li key={j}>
+                  {agentLabel(e.agent)} ran <span className="mono">{text(e.tool) || "an unknown tool"}</span>
+                  {text(e.target) && (
+                    <>
+                      {" "}
+                      on <span className="mono">{text(e.target)}</span>
+                    </>
+                  )}
+                  : {text(e.excerpt).replace(/\s+/g, " ").slice(0, 160)}
+                </li>
+              ))}
+              <li>How to fix: {text(f.fix) || "No fixed advice exists for this finding class."}</li>
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function ToolsUsed({ tools }: { tools: Row[] }) {
+  return (
+    <Panel title="Tools used" nested flush>
+      <p className="muted small" style={{ margin: "var(--space-3, 12px)" }}>
+        Every call goes through the Tool Registry after the Scope Guard allowed it. OffensiveX does not run
+        exploits; validation checks are non-destructive.
+      </p>
+      {tools.length === 0 ? (
+        <EmptyState title="No tool call was recorded." />
+      ) : (
+        <div className="table-wrap">
+          <table className="stack">
+            <thead>
+              <tr>
+                <th>Agent</th>
+                <th>Tool</th>
+                <th>Address</th>
+                <th>Result</th>
+                <th className="num">Calls</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tools.map((t, i) => (
+                <tr key={i}>
+                  <td data-label="Agent">{agentLabel(t.agent)}</td>
+                  <td className="mono" data-label="Tool">
+                    {text(t.tool)}
+                  </td>
+                  <td className="mono" data-label="Address">
+                    {text(t.target) || "—"}
+                  </td>
+                  <td data-label="Result">{text(t.status)}</td>
+                  <td className="num" data-label="Calls">
+                    {text(t.count)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export function ReportSummary({ data }: { data: Row }) {
   const scope = record(data.scope);
   const findings = rows(data.findings).sort(byImportance);
@@ -89,6 +179,7 @@ export function ReportSummary({ data }: { data: Row }) {
                     </td>
                     <td className="title-cell" data-label="Finding">
                       {text(f.title)}
+                      {text(f.plain) && <div className="muted small">{text(f.plain)}</div>}
                       {text(f.caveat) && f.status !== "confirmed" && <div className="muted small">{text(f.caveat)}</div>}
                     </td>
                     <td data-label="Status">
@@ -104,6 +195,12 @@ export function ReportSummary({ data }: { data: Row }) {
           </div>
         )}
       </Panel>
+      {Array.isArray(data.tools_used) && (
+        <>
+          <Method findings={findings} evidence={rows(data.evidence)} />
+          <ToolsUsed tools={rows(data.tools_used)} />
+        </>
+      )}
       {remediation.length > 0 && (
         <Panel title="Remediation" nested>
           <ul>

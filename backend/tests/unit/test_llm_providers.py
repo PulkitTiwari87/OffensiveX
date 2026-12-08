@@ -166,6 +166,22 @@ def test_transient_failures_are_retried_with_backoff_then_succeed() -> None:
     assert provider.calls == 3 and provider.sleeps == [0.5, 1.0]
 
 
+def test_a_rate_limit_hint_is_waited_out_not_retried_at_once() -> None:
+    provider = _Scripted(
+        [TransientLLMError("http_error", 429, retry_after=12.0), {"verdict": "v", "score": 1}]
+    )
+    assert _ask(provider).verdict == "v"
+    assert provider.sleeps == [12.0]
+
+
+def test_a_rate_limit_hint_is_capped_and_attempts_stay_bounded() -> None:
+    provider = _Scripted([TransientLLMError("http_error", 429, retry_after=900.0)] * 10)
+    with pytest.raises(LLMProviderError, match="3 attempt"):
+        _ask(provider)
+    # A daily quota (900 s) is not waited out; every wait is capped, and so are the attempts.
+    assert provider.calls == 3 and provider.sleeps == [60.0, 60.0]
+
+
 def test_retries_are_bounded_and_failure_is_raised_not_faked() -> None:
     provider = _Scripted([TransientLLMError("http_error", 503)] * 10)
     with pytest.raises(LLMProviderError, match="3 attempt"):
@@ -348,6 +364,57 @@ def test_openai_compat_sends_reasoning_effort_only_when_configured(effort: str |
     body = json.loads(seen[0].content)
     assert body.get("reasoning_effort") == effort
     assert ("reasoning_effort" in body) is (effort is not None)
+
+
+def test_openai_compat_passes_the_servers_retry_after_to_the_retry_wait() -> None:
+    replies = [
+        httpx.Response(429, headers={"retry-after": "7"}),
+        _completion(json.dumps({"verdict": "ok", "score": 1})),
+    ]
+    sleeps: list[float] = []
+    provider = _openai(lambda _request: replies.pop(0))
+    provider._sleep = sleeps.append
+
+    assert _ask(provider).verdict == "ok"
+    assert sleeps == [7.0]
+
+
+def test_openai_compat_retries_a_provider_that_failed_to_make_valid_json() -> None:
+    replies = [
+        httpx.Response(400, json={"error": {"code": "json_validate_failed", "message": "x"}}),
+        _completion(json.dumps({"verdict": "ok", "score": 1})),
+    ]
+    provider = _openai(lambda _request: replies.pop(0))
+
+    assert _ask(provider).verdict == "ok"
+
+
+def test_openai_compat_does_not_retry_a_bad_request_and_names_its_code_only() -> None:
+    calls: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        error = {"code": "invalid_api_key", "message": f"bad key {FAKE_KEY}"}
+        return httpx.Response(401, json={"error": error})
+
+    with pytest.raises(LLMProviderError) as raised:
+        _ask(_openai(handler))
+
+    assert len(calls) == 1
+    assert "invalid_api_key" in str(raised.value) and FAKE_KEY not in str(raised.value)
+
+
+def test_openai_compat_ignores_a_retry_after_it_cannot_read() -> None:
+    replies = [
+        httpx.Response(429, headers={"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}),
+        _completion(json.dumps({"verdict": "ok", "score": 1})),
+    ]
+    sleeps: list[float] = []
+    provider = _openai(lambda _request: replies.pop(0))
+    provider._sleep = sleeps.append
+
+    assert _ask(provider).verdict == "ok"
+    assert sleeps == [0.5]
 
 
 def test_openai_compat_sends_json_schema_request_and_parses_reply() -> None:

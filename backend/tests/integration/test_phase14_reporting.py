@@ -348,3 +348,30 @@ def test_a_report_records_a_reporting_run_that_changes_nothing_else(session: Ses
     cancel_assessment(session, assessment_id=assessment.id)
     with pytest.raises(ExportRefusedError):
         build_export(session, assessment, "sarif")
+
+
+def test_a_report_can_be_downloaded_as_a_pdf(session: Session, client: TestClient) -> None:
+    assessment, _ = _assessment_with_finding(session)
+    body = client.post(f"/api/v1/assessments/{assessment.id}/reports").json()
+
+    response = client.get(f"/api/v1/reports/{body['id']}/pdf")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert f"report-{body['id']}.pdf" in response.headers["content-disposition"]
+    assert response.content.startswith(b"%PDF-")
+    assert response.content.rstrip().endswith(b"%%EOF")
+
+
+def test_a_markdown_only_report_still_has_a_pdf(session: Session, client: TestClient) -> None:
+    assessment, _ = _assessment_with_finding(session)
+    body = client.post(
+        f"/api/v1/assessments/{assessment.id}/reports", json={"formats": ["markdown"]}
+    ).json()
+    response = client.get(f"/api/v1/reports/{body['id']}/pdf")
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF-")
+
+
+def test_the_pdf_of_an_unknown_report_is_404(client: TestClient) -> None:
+    assert client.get(f"/api/v1/reports/{uuid.uuid4()}/pdf").status_code == 404

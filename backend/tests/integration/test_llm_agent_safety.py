@@ -39,6 +39,7 @@ from offensivex.services.scope import ScopeRuleInput
 from offensivex.tools.adapters.dns_resolution import DnsResolutionAdapter
 from offensivex.tools.adapters.security_header_scan import SecurityHeaderScanAdapter
 from offensivex.tools.adapters.security_header_validation import SecurityHeaderValidationCheck
+from offensivex.tools.adapters.tls_certificate_scan import TlsCertificateScanAdapter
 from offensivex.tools.registry import ToolRegistry
 from tests.integration.auth_support import create_user, login
 from tests.integration.citing import citing
@@ -312,6 +313,37 @@ def test_model_cannot_fabricate_findings_in_its_summary(session: Session, serve)
         .where(models.Finding.assessment_id == assessment.id)
     )
     assert run.status is models.AgentRunStatus.SUCCEEDED and count == 0
+
+
+def test_a_made_up_scan_target_is_fed_back_to_the_model_not_fatal(session: Session, serve) -> None:
+    """Found by the first real-model evaluation: the model asked to scan the target's
+    *name* as a host. The Scope Guard refused it, which ended the whole stage. Now the
+    model is told and can scan what it discovered."""
+    port = serve({})
+    url = f"http://localhost:{port}/"
+    assessment = make_assessment(session)
+    assessment.target.entry_point = url
+    session.flush()
+    run = new_run(session, assessment, models.AgentType.VULNERABILITY)
+    llm = Scripted(
+        [
+            call("tls_certificate_scan", url="https://portal-1234abcd:443/"),  # a host it made up
+            call("security_header_scan", url="http://localhost:9/"),  # a port it made up
+            call("security_header_scan", url=url),
+            finish(findings_discovered=1, summary="done"),
+        ]
+    )
+    run_vulnerability_agent(
+        session,
+        llm_provider=llm,
+        tool_registry=registry(SecurityHeaderScanAdapter(), TlsCertificateScanAdapter()),
+        assessment=assessment,
+        agent_run=run,
+    )
+    assert run.status is models.AgentRunStatus.SUCCEEDED
+    assert "scan only a host and port" in llm.prompts[1]
+    assert "scan only a host and port" in llm.prompts[2]
+    assert tool_executions(session, run) == 1  # only the real URL was ever contacted
 
 
 def test_hostile_page_content_stays_fenced_in_the_next_prompt(session: Session, serve) -> None:

@@ -28,13 +28,21 @@ Related: [../agents/reporting-agent.md](../agents/reporting-agent.md) · [../dat
 - **Coverage** (always rendered): failed tool calls by capability, status (`killed`, `denied`, `timed_out`) and count, with no request or error text, and each web crawl that skipped, capped, truncated or did not fetch something. A stage succeeds when one of its tool calls fails, so these show nowhere else. Synthetic data only.
 - **Remediation:** fixed text per finding class for confirmed findings; CVE matches that are not rejected get "check the installed package version with the vendor, then upgrade".
 
+## Added after the demo runs
+
+`TESTED` (unit tests, and rendered against a real stored assessment). Markdown only; the dashboard's report view does not show these yet.
+
+- **How Each Finding Was Found** (new section after Findings): per finding, the tool that detected it, a plain-language "What this means", each check that looked at it again (agent, tool, address, what it saw, from the evidence's tool call) and the fix.
+- **Tools Used** (new section): one row per agent, tool, address and outcome, with a count. Only the URL or host name of a request is stored here; the rest of the stored request is never shown.
+- The same data is in the JSON: `findings[].detected_by`, `plain`, `fix`; `evidence[].agent`, `tool`, `target`; `tools_used`. Reports stored before this lack them and render without these two sections.
+
 ## Formats
 
 | Format | Kind | Status |
 |---|---|---|
 | JSON | Machine-readable | IMPLEMENTED |
 | Markdown | Human-readable | IMPLEMENTED (golden-file tests) |
-| PDF | Human-readable | PLANNED (after the MVP) |
+| PDF | Human-readable | TESTED (ADR-040): `GET /api/v1/reports/{id}/pdf`, drawn from the stored Markdown plus a colour-coded findings table; needs the optional `pdf` extra (reportlab), else that endpoint answers 503. Not checked in a PDF viewer by a person yet. |
 
 SARIF, CycloneDX, DefectDojo and BloodHound files are available as exports, not as report formats (ADR-034 in [Decision.md](../Decision.md); status in [current-status.md](../roadmap/current-status.md), section "Wave 5").
 

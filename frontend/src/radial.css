@@ -1,0 +1,319 @@
+/* Radial map: warm ink, hairlines, tokens only. */
+.rad-wrap {
+  --rad-h: 78vh;
+  position: relative;
+  width: min(100%, calc(var(--rad-h) * var(--rad-ratio, 1.6)));
+  margin: 0 auto;
+}
+.rad-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--rad-ratio, 1.6);
+  overflow: visible;
+}
+.rad-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 22%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.rad-ring-faint {
+  stroke: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.rad-ticks line {
+  stroke: color-mix(in srgb, var(--text) 30%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.rad-chord {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 26%, transparent);
+  transition: stroke 0.2s ease, opacity 0.2s ease;
+}
+.rad-chord.is-hot {
+  stroke: var(--text);
+}
+.rad-chord.is-dim {
+  opacity: 0.35;
+}
+.rad-sector {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.2s ease;
+}
+.rad-sector.is-dim {
+  opacity: 0.3;
+}
+.rad-hit {
+  fill: transparent;
+}
+.rad-sector:hover .rad-hit,
+.rad-sector.is-selected .rad-hit {
+  fill: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.rad-sector:focus-visible .rad-hit {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.rad-strip {
+  stroke: color-mix(in srgb, var(--text) 55%, transparent);
+  stroke-linecap: butt;
+}
+.rad-sector.is-active .rad-strip {
+  filter: brightness(1.25);
+}
+.rad-anchor {
+  fill: var(--bg);
+  stroke: color-mix(in srgb, var(--text) 60%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.rad-anchor-dot {
+  fill: var(--text);
+}
+.rad-sector.is-selected .rad-anchor-dot {
+  fill: var(--accent-2);
+}
+.rad-label {
+  font-size: 28px;
+  fill: var(--text);
+  font-family: var(--serif, inherit);
+}
+.rad-sub {
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.rad-sat circle {
+  fill: var(--bg);
+  stroke: color-mix(in srgb, var(--text) 45%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.rad-sat-dot {
+  fill: var(--text-3);
+  stroke: none;
+}
+.rad-sat-l {
+  font-size: 24px;
+  fill: var(--text-2);
+}
+.rad-value {
+  font-family: var(--serif, inherit);
+  font-size: 132px;
+  fill: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.rad-centre-label {
+  font-size: 24px;
+  fill: var(--text-2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.rad-empty {
+  font-size: 28px;
+  fill: var(--text-2);
+}
+.rad-caption {
+  margin: var(--s-1, 4px) 0 0;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+
+/* Narrow screens: crop to the ring (labels move to the list under the map). */
+@media (max-width: 900px) {
+  .rad-wrap {
+    width: min(100%, 560px);
+  }
+  .rad-svg {
+    aspect-ratio: 1 / 1.05;
+    overflow: hidden;
+  }
+  .rad-label,
+  .rad-sat {
+    display: none;
+  }
+  .rad-centre-label {
+    font-size: 30px;
+    letter-spacing: 0.06em;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rad-strip {
+    animation: rad-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .rad-chord {
+    animation: rad-fade 1s ease 0.4s backwards;
+  }
+  .rad-ticks {
+    transform-origin: 500px 500px;
+    animation: rad-spin 240s linear infinite;
+  }
+}
+@keyframes rad-grow {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+@keyframes rad-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rad-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Overview stage ---------- */
+.rad-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  padding: var(--s-4) 0 var(--s-6);
+}
+.rad-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  justify-self: start;
+  background: var(--panel);
+}
+.rad-tab {
+  padding: var(--s-1) var(--s-4);
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.rad-tab[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+.rad-tab:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.rad-intro {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  max-width: 24rem;
+}
+.rad-intro p {
+  margin: 0 0 var(--s-2);
+}
+.rad-intro .rad-intro-line {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  color: var(--text);
+}
+.rad-stats .stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4) var(--s-5);
+}
+.rad-stats .stat {
+  background: none;
+  border: 0;
+  padding: 0;
+  border-left: 1px solid var(--border);
+  padding-left: var(--s-3);
+}
+.rad-stats .stat dt {
+  order: 2;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.rad-drawer:empty {
+  display: none;
+}
+.rad-drawer {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+  max-height: 22rem;
+  overflow: auto;
+}
+.rad-drawer h2 {
+  margin: 0 0 var(--s-2);
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+.rad-drawer-n {
+  color: var(--text-3);
+  font-size: 0.9375rem;
+}
+.rad-drawer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+.rad-drawer li {
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.rad-all {
+  margin: var(--s-4) 0;
+}
+.rad-all > summary {
+  cursor: pointer;
+  color: var(--text-2);
+  padding: var(--s-2) 0;
+}
+.rad-all[open] > summary {
+  margin-bottom: var(--s-3);
+}
+
+@media (min-width: 901px) {
+  .rad-stage {
+    min-height: clamp(34rem, calc(100vh - 20rem), 52rem);
+    padding: 0;
+  }
+  .rad-stage > .rad-wrap {
+    --rad-h: min(72vh, calc(100vh - 22rem));
+    grid-area: 1 / 1;
+    align-self: center;
+  }
+  .rad-stage > .rad-tabs {
+    grid-area: 1 / 1;
+    align-self: start;
+    z-index: 1;
+  }
+  .rad-stage > .rad-intro {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: start;
+  }
+  .rad-stage > .rad-stats {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: end;
+    width: 21rem;
+  }
+  .rad-stage > .rad-drawer {
+    grid-area: 1 / 1;
+    align-self: start;
+    justify-self: end;
+    width: 20rem;
+    z-index: 1;
+  }
+}

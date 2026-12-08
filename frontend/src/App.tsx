@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { capabilities, useAuth } from "./auth";
 import { AssessmentDetailPage, AssessmentsPage } from "./pages/Assessments";
 import { AuditPage } from "./pages/Audit";
 import { FindingDetailPage, FindingsPage } from "./pages/Findings";
+import { LandingPage } from "./pages/Landing";
 import { LoginPage } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
 import { ReportPage } from "./pages/Reports";
 import { SystemPage } from "./pages/System";
 import { TargetDetailPage, TargetsPage } from "./pages/Targets";
+import { Logo } from "./Logo";
 import { EmptyState, Icon, PageHeader, ToastProvider } from "./ui";
 
 const SECTIONS: Record<string, { label: string; to: string }> = {
@@ -57,78 +59,56 @@ function Layout({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const initials = (user?.username ?? "").slice(0, 2);
   return (
     <div className="shell">
       <a href="#main" className="skip-link">
         Skip to content
       </a>
       <div className={`scrim${open ? " open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
-      <aside id="sidebar" className={`sidebar${open ? " open" : ""}`}>
-        <Link to="/" className="brand">
-          <span className="brand-mark">
-            <Icon name="shield" size={14} />
-          </span>
-          OffensiveX
-        </Link>
-        <nav className="nav" aria-label="Main">
+      <header className="topbar">
+        <button
+          className="ghost nav-toggle"
+          aria-label={open ? "Close navigation" : "Open navigation"}
+          aria-expanded={open}
+          aria-controls="sidebar"
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name={open ? "close" : "menu"} size={20} />
+        </button>
+        <nav id="sidebar" className={`nav${open ? " open" : ""}`} aria-label="Main">
           <NavLink to="/" end>
-            <Icon name="overview" />
             Overview
           </NavLink>
-          <div className="nav-label">Assess</div>
-          <NavLink to="/targets">
-            <Icon name="target" />
-            Targets
-          </NavLink>
-          <NavLink to="/assessments">
-            <Icon name="activity" />
-            Assessments
-          </NavLink>
-          <NavLink to="/findings">
-            <Icon name="findings" />
-            Findings
-          </NavLink>
-          <div className="nav-label">Operate</div>
-          {can.audit && (
-            <NavLink to="/audit">
-              <Icon name="audit" />
-              Audit
-            </NavLink>
-          )}
-          <NavLink to="/system">
-            <Icon name="system" />
-            System
-          </NavLink>
+          <NavLink to="/targets">Targets</NavLink>
+          <NavLink to="/assessments">Assessments</NavLink>
+          <NavLink to="/findings">Findings</NavLink>
+          {can.audit && <NavLink to="/audit">Audit</NavLink>}
+          <NavLink to="/system">System</NavLink>
         </nav>
-        <div className="sidebar-foot">
+        <Link to="/" className="logo-link">
+          <Logo size={22} />
+        </Link>
+        <div className="top-user">
           <div className="user-chip">
             <span className="avatar" aria-hidden="true">
-              {user?.username.slice(0, 2)}
+              {initials}
             </span>
             <span className="user-meta">
               <strong>{user?.username}</strong>
               <span className="faint small">{user?.role}</span>
             </span>
           </div>
-          <button className="secondary" onClick={() => void logout()}>
+          <button className="secondary small" onClick={() => void logout()}>
             <Icon name="logout" />
-            Sign out
+            <span className="btn-label">Sign out</span>
           </button>
         </div>
-      </aside>
+      </header>
       <div className="main-col">
-        <header className="topbar">
-          <button
-            className="ghost nav-toggle"
-            aria-label={open ? "Close navigation" : "Open navigation"}
-            aria-expanded={open}
-            aria-controls="sidebar"
-            onClick={() => setOpen(!open)}
-          >
-            <Icon name={open ? "close" : "menu"} size={20} />
-          </button>
+        <div className="crumbbar">
           <Breadcrumbs />
-        </header>
+        </div>
         <main id="main" className="content" tabIndex={-1}>
           {children}
         </main>
@@ -145,7 +125,14 @@ export function App() {
         Loading…
       </div>
     );
-  if (!user) return <LoginPage />;
+  if (!user)
+    return (
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
   return (
     <ToastProvider>
       <Layout>
@@ -160,6 +147,7 @@ export function App() {
           <Route path="/reports/:id" element={<ReportPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/system" element={<SystemPage />} />
+          <Route path="/login" element={<Navigate to="/" replace />} />
           <Route
             path="*"
             element={

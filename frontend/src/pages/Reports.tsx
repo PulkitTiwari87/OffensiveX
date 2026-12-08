@@ -40,6 +40,9 @@ export function ReportPage() {
                       Download .json
                     </button>
                   )}
+                  <a className="btn secondary" href={`/api/v1/reports/${r.id}/pdf`} download>
+                    Download PDF
+                  </a>
                   <Link className="btn secondary" to={`/assessments/${r.assessment_id}`}>
                     Open assessment
                   </Link>

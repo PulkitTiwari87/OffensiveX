@@ -1101,3 +1101,28 @@ Phase 10's evidence scope is the kinds something writes.
 
 ## Status
 ACCEPTED (2026-11-30: suggested to the owner, who asked for the listed work).
+
+---
+
+# ADR-040
+
+## Decision
+A stored report can be downloaded as a PDF (`GET /api/v1/reports/{id}/pdf`). The PDF is drawn from the report's own stored Markdown, with a findings table from its JSON, using reportlab as the optional `pdf` extra. Reports gain two sections, "How Each Finding Was Found" and "Tools Used", and each finding a plain-language "What this means". The dashboard report page shows the same.
+
+## Context
+The owner asked for a well-formatted PDF and for the report to explain, in simple words, what each finding means, which agent and tool found it, and what to fix. The database already links each piece of evidence to its tool call and agent run.
+
+## Alternatives
+A hand-written PDF writer (no dependency, plain layout); a new stored `pdf` report format (needs a database enum migration and stores bytes); rebuilding each section separately for the PDF (two sources that can disagree).
+
+## Reasoning
+One source of truth: the PDF cannot disagree with the Markdown, including its "not a clean result" wording. On-demand rendering needs no migration. An optional extra keeps the base install small, and the endpoint fails with a clear 503.
+
+## Trade-offs
+A new optional dependency (reportlab, Pillow). Characters outside the built-in PDF fonts print as `?`. The report shows only the scheme, host, port and path of a request, never credentials, query or fragment, because a query string can hold a secret.
+
+## Consequences
+Reports stored before this change have none of the new sections and say nothing about them. The PDF follows the Markdown's structure only (headings, bullets, code blocks), so a new Markdown construct needs a matching case in `reporting/pdf.py`.
+
+## Status
+ACCEPTED (2026-12-06: requested by the owner).

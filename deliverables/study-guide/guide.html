@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>OffensiveX - Study Guide</title>
+<style>
+@page { size: A4; margin: 17mm 15mm 18mm 15mm; @bottom-center { content: "OffensiveX study guide  -  page " counter(page); font: 8.5pt Segoe UI, Arial, sans-serif; color: #777; } }
+@page :first { @bottom-center { content: ""; } }
+* { box-sizing: border-box; }
+body { font: 10.4pt/1.5 "Segoe UI", Arial, sans-serif; color: #1c2430; margin: 0; }
+h1 { font-size: 22pt; color: #12365c; margin: 0 0 6pt; border-bottom: 3px solid #12365c; padding-bottom: 5pt; page-break-before: always; }
+h1.nobreak { page-break-before: avoid; }
+h2 { font-size: 14pt; color: #1f4e79; margin: 16pt 0 4pt; page-break-after: avoid; }
+h3 { font-size: 11.5pt; color: #2b2b2b; margin: 11pt 0 3pt; page-break-after: avoid; }
+p { margin: 4pt 0 6pt; }
+ul, ol { margin: 3pt 0 7pt 18pt; padding: 0; } li { margin: 2pt 0; }
+code { font: 9pt Consolas, monospace; background: #eef1f5; padding: 0 3pt; border-radius: 3px; }
+pre { font: 8.6pt/1.4 Consolas, monospace; background: #f3f5f8; border: 1px solid #d9dee5; border-radius: 5px; padding: 7pt 9pt; white-space: pre-wrap; page-break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; margin: 6pt 0 9pt; font-size: 9.4pt; page-break-inside: avoid; }
+th { background: #12365c; color: #fff; text-align: left; padding: 4pt 6pt; }
+td { border: 1px solid #d3d9e0; padding: 3.5pt 6pt; vertical-align: top; }
+tr:nth-child(even) td { background: #f7f9fb; }
+figure { margin: 8pt 0 10pt; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; border: 1px solid #dde2e8; border-radius: 4px; }
+figcaption { font-size: 8.8pt; color: #555; margin-top: 3pt; }
+.box { border-left: 4px solid; padding: 6pt 10pt; margin: 8pt 0; border-radius: 0 5px 5px 0; page-break-inside: avoid; }
+.box b.t { display: block; font-size: 9pt; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 2pt; }
+.rem { background: #eaf3fb; border-color: #1f78c1; } .rem b.t { color: #1f78c1; }
+.ex { background: #eef8f1; border-color: #2e7d5b; } .ex b.t { color: #2e7d5b; }
+.say { background: #fdf6e3; border-color: #c28a00; } .say b.t { color: #9a6d00; }
+.warn { background: #fceeee; border-color: #b03a2e; } .warn b.t { color: #b03a2e; }
+.cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.cover h1 { font-size: 34pt; border: none; page-break-before: avoid; color: #12365c; }
+.cover .sub { font-size: 14pt; color: #444; margin-bottom: 26pt; }
+.cover .parts { display: flex; gap: 16pt; justify-content: center; margin-top: 20pt; }
+.cover .parts div { border: 2px solid #12365c; border-radius: 8px; padding: 12pt 16pt; width: 46%; text-align: left; font-size: 10.5pt; }
+.divider { height: 235mm; display: flex; flex-direction: column; justify-content: center; page-break-before: always; text-align: center; }
+.divider .big { font-size: 40pt; color: #12365c; font-weight: 700; } .divider .lead { font-size: 14pt; color: #444; margin: 10pt 40pt; }
+.flow { display: flex; align-items: center; flex-wrap: wrap; gap: 4pt; margin: 8pt 0; page-break-inside: avoid; }
+.flow span { background: #e7eef7; border: 1.5px solid #1f4e79; border-radius: 6px; padding: 4pt 8pt; font-size: 9pt; }
+.flow i { font-style: normal; color: #1f4e79; font-weight: 700; }
+.flow span.bad { background: #fceeee; border-color: #b03a2e; } .flow span.ok { background: #eef8f1; border-color: #2e7d5b; }
+.two { display: flex; gap: 10pt; } .two > div { flex: 1; }
+.toc td { border: none; padding: 2pt 6pt; background: none !important; } .toc td.n { width: 22pt; color: #12365c; font-weight: 700; }
+.small { font-size: 9pt; color: #555; }
+</style></head><body>
+
+<!-- ================= COVER ================= -->
+<div class="cover">
+<h1>OffensiveX</h1>
+<div class="sub">Complete study guide: an authorized, AI-assisted penetration-testing platform</div>
+<p><b>One project, two parts.</b> Both parts include the shared core, so each can be read on its own.</p>
+<div class="parts">
+<div><b>PART A - Cybersecurity</b><br>What the platform does to a target, how it stays safe and in scope, what it finds, how findings become attack paths and risk scores, how the platform protects itself.</div>
+<div><b>PART B - Artificial Intelligence</b><br>The LLM agents and their limits, then every trained model in depth: dataset, architecture, inputs, outputs, results and the ML graphs on the dashboard, and how inference works.</div>
+</div>
+<p class="small" style="margin-top:28pt">Built from the repository code, stored model metrics and status docs. Everything marked EXPERIMENTAL or MOCKED really is. Where an older document disagrees with the code, this guide follows the code.</p>
+</div>
+
+<h1 class="nobreak" style="page-break-before:always">How to use this guide</h1>
+<table class="toc">
+<tr><td class="n">0</td><td><b>The Core</b> (both parts need it): what the project is, the big architecture, one run from start to finish, three kinds of intelligence</td></tr>
+<tr><td class="n">A</td><td><b>PART A - Cybersecurity</b>: A1 pentest basics, A2 scope and authorization, A3 tools and what they check, A4 findings and lifecycle, A5 CVE matching, A6 attack graph, A7 risk model, A8 platform security, A9 reports and dashboard, A10 viva questions</td></tr>
+<tr><td class="n">B</td><td><b>PART B - AI</b>: B0 core recap, B1 LLM agents, B2 ML theory in plain words, B3 dataset, B4 the three trained models in depth, B5 results, B6 dashboard ML graphs explained, B7 inference, B8 limits, B9 viva questions</td></tr>
+<tr><td class="n">G</td><td><b>Glossary</b> and <b>honest status table</b> (what is real, what is mocked)</td></tr>
+</table>
+<div class="box rem"><b class="t">Boxes you will see</b>
+<b>Remember</b> = the one-line memory hook. <b>Example</b> = a real example from this project. <b>Say it</b> = a sentence you can say out loud in the presentation. <b>Careful</b> = a trap or an honest limitation.</div>
+<div class="box say"><b class="t">The 60-second pitch</b>
+OffensiveX is a penetration-testing platform for <b>authorized</b> targets only. A person registers a target and a written scope, and a <i>second</i> person approves it. Then specialised agents run. An AI language model chooses <i>which</i> safe, read-only tool to run next, but every tool call passes through a gate that checks scope again. Tool output becomes findings, findings are re-checked, and plain deterministic code turns them into attack paths and a 0-10 risk score. Separately, three scikit-learn models trained on about 188,000 real CVEs give <i>advisory</i> estimates (how severe a CVE is, and how likely it is to be exploited). The big idea is <b>bounded agency</b>: the AI can pick tools, but it can never create a finding, set a score, widen scope or confirm its own claim.</div>
+
+<!-- ================= PART 0 CORE ================= -->
+<div class="divider"><div class="big">0. THE CORE</div><div class="lead">What the project is and how it fits together. Read this first, whichever part you study.</div></div>
+
+<h1 class="nobreak" style="page-break-before:always">0.1 What problem does OffensiveX solve?</h1>
+<p>A <b>penetration test</b> (pentest) is a permitted, controlled attack on a system to find weaknesses before real attackers do. Pentests are slow, expensive and depend on one expert's memory. Scanners are fast but dumb: they dump hundreds of unranked results. OffensiveX sits in the middle: it automates routine work with AI helping to choose steps, but keeps strict human and code-based control so it cannot be misused.</p>
+<h3>Three promises the project makes</h3>
+<ul>
+<li><b>Authorized only.</b> No scan runs without an approved, unexpired, non-revoked authorization and a non-empty scope. If anything is missing, it refuses ("default-deny, fail-closed").</li>
+<li><b>Bounded agents.</b> The AI model has a short list of allowed tools. It never touches the network itself; code does, after checking scope.</li>
+<li><b>Honest numbers.</b> Findings need evidence. Risk scores come only from deterministic code. ML estimates are labelled estimates and never change official fields.</li>
+</ul>
+<div class="box rem"><b class="t">Remember</b>AI proposes, code disposes. The language model is the "driver's suggestion"; scope checks, findings, graphs and risk scores are the "brakes and steering" that are plain code.</div>
+
+<h2>The three kinds of "intelligence" in the project</h2>
+<table><tr><th>Kind</th><th>Where</th><th>Role</th><th>Can it change official data?</th></tr>
+<tr><td><b>LLM</b> (language model, via an OpenAI-compatible API)</td><td>agents, report summary</td><td>chooses the next tool, interprets results, writes the "AI executive summary"</td><td>No. Output is schema-validated and cross-checked against what tools actually saw</td></tr>
+<tr><td><b>Deterministic code</b></td><td>tool adapters, normalizer, attack graph, risk engine, CVE matcher</td><td>creates findings, attack paths, risk scores</td><td><b>Yes</b> - this is the only layer that can</td></tr>
+<tr><td><b>Trained ML</b> (scikit-learn)</td><td>ml_advisory, backend/models</td><td>advisory estimates for CVEs: severity score/band, exploit likelihood</td><td>No. Separate response field, labelled "estimate"</td></tr></table>
+
+<h1 class="nobreak" style="page-break-before:always">0.2 The big architecture</h1>
+<figure><img src="01_system_architecture.png"><figcaption>Fig 0.1 - System architecture. Dashed boxes are experimental or mocked parts.</figcaption></figure>
+<h3>Read the diagram top to bottom</h3>
+<ol>
+<li><b>Users</b> use the <b>React dashboard</b> or the <b>CLI</b>. Both talk to the same <b>FastAPI</b> backend over HTTP with a cookie and a CSRF token.</li>
+<li><b>Routers</b> (API endpoints) contain only transport code. The real logic lives in <b>services/</b>. This is the "layering rule" - no business logic in route handlers.</li>
+<li><b>PostgreSQL</b> is the source of truth: targets, authorizations, assessments, assets, observations, findings, evidence, attack graph, reports, users, audit log.</li>
+<li>Starting a run launches the <b>pipeline</b> in a background thread: Orchestrator → Recon → Vulnerability → Investigation → Validation (opt-in).</li>
+<li>Each agent asks the <b>LLM</b> what to do next; the answer goes to the <b>Tool Registry</b>, then <b>Scope Guard + Network Guard</b>, then a <b>tool adapter</b> that talks to the target.</li>
+<li>Results go to the <b>normalizer</b> (creates findings), then <b>CVE matching</b>, then the <b>attack-graph engine</b> and <b>risk engine</b>, then the <b>report builder</b>.</li>
+</ol>
+<div class="box ex"><b class="t">Example from this project</b>In the verified live run, the target was a tiny local page at <code>http://127.0.0.1:8099/</code> that sends no security headers. The run created 3 findings (missing HSTS, X-Content-Type-Options, X-Frame-Options), 1 attack path, and finished in about 24 seconds.</div>
+
+<h1 class="nobreak" style="page-break-before:always">0.3 One run, end to end</h1>
+<figure><img src="02_end_to_end_run.png"><figcaption>Fig 0.2 - The complete flow of an assessment.</figcaption></figure>
+<table><tr><th>#</th><th>Step</th><th>What happens</th></tr>
+<tr><td>1</td><td>Target + scope</td><td>Operator registers a target, then submits an authorization with scope rules (like <code>domain:127.0.0.1@8099</code>), an attestation text and an expiry</td></tr>
+<tr><td>2</td><td>Separation of duties</td><td>An <i>analyst</i> cannot approve (HTTP 403). An <i>admin</i> must. Two people are involved by design</td></tr>
+<tr><td>3</td><td>Assessment</td><td>Refused unless an approved, unexpired, non-revoked authorization with a non-empty scope exists. Re-checked on <b>every tool call</b></td></tr>
+<tr><td>4</td><td>Recon agent</td><td>LLM picks <code>dns_resolution</code> / <code>http_probe</code> for in-scope hosts</td></tr>
+<tr><td>5</td><td>Vulnerability agent</td><td>LLM picks scanners (e.g. <code>security_header_scan</code>). The <b>normalizer</b>, not the LLM, creates findings</td></tr>
+<tr><td>6</td><td>CVE matching</td><td>Software versions seen in banners are matched to known CVEs; matched findings become SUSPECTED</td></tr>
+<tr><td>7</td><td>Investigation agent</td><td>Re-checks each finding with a read-only tool, writes <b>Evidence</b>, moves status forward</td></tr>
+<tr><td>8</td><td>Validation agent</td><td>Only if the validation flag is on; only pre-reviewed non-destructive checks; the only way to reach CONFIRMED/REJECTED</td></tr>
+<tr><td>9</td><td>Attack graph</td><td>Deterministic rules link findings into possible attack paths</td></tr>
+<tr><td>10</td><td>Risk</td><td>A fixed formula gives each finding a 0-10 score</td></tr>
+<tr><td>11</td><td>Report</td><td>Immutable JSON + Markdown snapshot; the AI summary is grounding-checked</td></tr>
+<tr><td>12</td><td>Delivery</td><td>Dashboard pages and the <code>offensivex</code> CLI read the same API</td></tr></table>
+<div class="box say"><b class="t">Say it</b>"Every stage commits to the database when it finishes, so if a later stage fails, earlier findings are kept. The model is never trusted to say what it found - the code records what the tool measured."</div>
+
+<!-- ================= PART A ================= -->
+<div class="divider"><div class="big">PART A</div><div class="big" style="font-size:28pt">Cybersecurity</div><div class="lead">Pentest theory, scope and authorization, the tools and what they check, findings, CVE matching, the attack graph, risk scoring, and how the platform defends itself.</div></div>
+
+<h1 class="nobreak" style="page-break-before:always">A1. Pentest basics (theory)</h1>
+<h3>The classic phases and where OffensiveX stands</h3>
+<div class="flow"><span class="ok">1 Recon</span><i>→</i><span class="ok">2 Scanning</span><i>→</i><span class="ok">3 Vulnerability analysis</span><i>→</i><span class="ok">4 Validation (opt-in)</span><i>→</i><span class="bad">5 Exploitation</span><i>→</i><span class="bad">6 Post-exploitation</span><i>→</i><span class="ok">7 Reporting</span></div>
+<p>Green = implemented in OffensiveX. Red = <b>deliberately not</b> implemented. The platform never exploits or pivots; at most, an opt-in validation agent runs a pre-reviewed, non-destructive check to confirm a finding is real.</p>
+<table><tr><th>Term</th><th>Plain meaning</th></tr>
+<tr><td>Asset</td><td>Something you can attack: a domain, host, port, web app, cloud resource</td></tr>
+<tr><td>Vulnerability</td><td>A weakness (a missing safety header, an old vulnerable software version)</td></tr>
+<tr><td>Finding</td><td>The platform's record that a vulnerability probably exists on an asset</td></tr>
+<tr><td>Evidence</td><td>Proof for a finding: what the tool saw (e.g. the HTTP response headers)</td></tr>
+<tr><td>Scope</td><td>The exact list of things you are allowed to test. Outside scope = illegal</td></tr>
+<tr><td>Attack path</td><td>A chain of steps an attacker could take, linking findings</td></tr>
+<tr><td>CIA triad</td><td>Confidentiality, Integrity, Availability - what attackers harm</td></tr></table>
+<div class="box rem"><b class="t">Remember</b>Scanning without permission is a crime. That is why the first and strongest feature of OffensiveX is <i>authorization and scope</i>, not the scanning.</div>
+
+<h1 class="nobreak" style="page-break-before:always">A2. Authorization and scope (the safety core)</h1>
+<h3>The gate every tool call must pass</h3>
+<div class="flow"><span>Agent / human requests a capability</span><i>→</i><span>Tool Registry (allowed for this agent?)</span><i>→</i><span>Scope Guard (target in approved scope?)</span><i>→</i><span>Network Guard (safe IP?)</span><i>→</i><span class="ok">Adapter runs</span></div>
+<div class="flow"><span class="bad">Any "no" at any step</span><i>→</i><span class="bad">Denied + logged as a ToolExecution row</span></div>
+<ul>
+<li><b>Tool Registry</b> - one list of every tool. Agent code can never call a tool directly. Each agent has its own allowed list ("toolset").</li>
+<li><b>Scope Guard</b> - compares the host/port/URL in the request against the approved authorization's rules. Default-deny: no rule, no run. Checked <b>every call</b>, so a revoked or expired authorization stops a run midway.</li>
+<li><b>Network Guard</b> - blocks dangerous network destinations. Connections are <b>IP-pinned</b>: the guard resolves the hostname once and connects to that exact IP, which defeats "DNS rebinding" tricks (a name that points to a safe IP at check time and an internal IP at use time). Private targets (like <code>127.0.0.1</code>) are allowed only if the operator explicitly turns on <code>ALLOW_PRIVATE_TARGETS</code> - used for the local lab.</li>
+<li><b>Sandbox</b> - heavier tools (Nmap, testssl, ZAP) run in Docker containers: non-root, read-only filesystem, no network by default, resource limits, wall-clock kill, plus an egress filter.</li>
+</ul>
+<h3>Separation of duties</h3>
+<p>The person who asks for permission cannot be the person who grants it. In the live run an analyst's approve attempt returned <b>HTTP 403</b> (permission <code>AUTHORIZATIONS_DECIDE</code> missing); an admin approval succeeded. The authorization carries an attestation (a statement that you own or may test the target) and an expiry date.</p>
+<div class="box ex"><b class="t">Example</b>Authorization rule <code>domain:127.0.0.1@8099</code> allows only host 127.0.0.1 on port 8099. A request to <code>127.0.0.1:9000</code> or <code>example.com</code> is denied even though the authorization is valid.</div>
+<div class="box say"><b class="t">Say it</b>"Scope is checked in code on every tool call, not once at the start, and the language model has no way to widen it."</div>
+
+<h1 class="nobreak" style="page-break-before:always">A3. Tools and what they actually check</h1>
+<table><tr><th>Tool (adapter)</th><th>What it does</th><th>Notes</th></tr>
+<tr><td><code>dns_resolution</code></td><td>Resolves a hostname to IPs</td><td>Recon</td></tr>
+<tr><td><code>http_probe</code></td><td>One HTTP request: status, headers, server banner</td><td>Recon</td></tr>
+<tr><td><code>security_header_scan</code></td><td>One GET, checks 3 security headers</td><td>Verified live; 3 findings on the lab page</td></tr>
+<tr><td><code>cookie_flag_scan</code></td><td>Checks Secure / HttpOnly / SameSite on cookies</td><td>Paired with a validation check</td></tr>
+<tr><td><code>cors_scan</code></td><td>Looks for over-permissive cross-origin rules</td><td>Paired with a validation check</td></tr>
+<tr><td><code>tls_certificate_scan</code></td><td>Certificate expiry and validity</td><td></td></tr>
+<tr><td><code>tls_configuration_scan</code></td><td>Deep TLS config via testssl</td><td>"Deep" tool, in sandbox</td></tr>
+<tr><td><code>web_crawl</code> (katana), <code>zap_passive_scan</code></td><td>Crawl a site; passive OWASP ZAP analysis</td><td>Deep, in sandbox</td></tr>
+<tr><td><code>port_scan</code> (Nmap)</td><td>Open ports</td><td>Deep, in sandbox</td></tr>
+<tr><td>hadolint, syft, checkov</td><td>Dockerfile lint, SBOM, infrastructure-as-code checks</td><td>Source/image scans</td></tr>
+<tr><td>3 AWS checks</td><td>Cloud configuration checks</td><td><b>MOCKED</b> - never run against real AWS</td></tr></table>
+<h3>Theory: the web security headers (and why they matter)</h3>
+<table><tr><th>Header</th><th>Protects against</th><th>Plain explanation</th></tr>
+<tr><td>Strict-Transport-Security (HSTS)</td><td>Downgrade to HTTP, sniffing</td><td>Tells the browser "always use HTTPS for this site"</td></tr>
+<tr><td>X-Content-Type-Options: nosniff</td><td>MIME sniffing attacks</td><td>The browser must trust the declared file type, not guess</td></tr>
+<tr><td>X-Frame-Options</td><td><b>Clickjacking</b></td><td>Stops other sites from putting yours in an invisible frame and tricking users into clicking</td></tr>
+<tr><td>Content-Security-Policy</td><td>XSS</td><td>Whitelist of where scripts may load from</td></tr></table>
+<h3>Cookies and CORS in one paragraph</h3>
+<p><b>Cookie flags:</b> <code>Secure</code> = only sent over HTTPS; <code>HttpOnly</code> = JavaScript cannot read it (limits theft by XSS); <code>SameSite</code> = limits cross-site sending (limits CSRF). <b>CORS:</b> a browser rule about which other websites may read your responses. A wildcard policy on a page that serves private data lets any website read it.</p>
+<div class="box warn"><b class="t">Careful</b>Port scanning, real CVE feeds, exploitation, multi-rule attack graphs on real data and ML-informed prioritisation were conceptual or mocked in the first audit. Do not claim them as battle-tested. The status table is in the Glossary chapter.</div>
+
+<h1 class="nobreak" style="page-break-before:always">A4. Findings, evidence and the lifecycle</h1>
+<figure><img src="04_finding_lifecycle.png"><figcaption>Fig A.1 - Finding lifecycle. Invalid transitions are rejected by code.</figcaption></figure>
+<ul>
+<li><b>Creation:</b> the <b>normalizer</b> (deterministic code) turns tool output ("observations") into findings. The LLM cannot originate one. Findings are de-duplicated by a fingerprint of (assessment, asset, source, component).</li>
+<li><b>DISCOVERED → SUSPECTED → INVESTIGATING:</b> the Investigation agent re-runs the same read-only check, writes an <b>Evidence</b> row, and advances the status. Its output schema cannot even express CONFIRMED or REJECTED.</li>
+<li><b>CONFIRMED / REJECTED:</b> only the Validation agent, only when the assessment's validation flag is on, only with a pre-reviewed non-destructive check. A finding with no evidence can never be CONFIRMED.</li>
+<li><b>Cross-checks:</b> the model's claim "still_present" must match what the tool actually saw, otherwise the run fails.</li>
+</ul>
+<div class="box rem"><b class="t">Remember</b>State machines make correctness testable: every status has explicit allowed next states. Generating a report does not change a finding's status (ADR-035).</div>
+
+<h1 class="nobreak" style="page-break-before:always">A5. Version → CVE matching</h1>
+<h3>Theory: the vulnerability vocabulary</h3>
+<table><tr><th>Term</th><th>Meaning</th><th>Example</th></tr>
+<tr><td>CVE</td><td>Public ID for one specific vulnerability</td><td>CVE-2021-44228 (Log4Shell)</td></tr>
+<tr><td>CWE</td><td>Category of weakness</td><td>CWE-79 = cross-site scripting</td></tr>
+<tr><td>CPE</td><td>Standard name for a product + version range</td><td>apache http_server 2.4.x</td></tr>
+<tr><td>CVSS</td><td>0-10 severity score computed from a <b>vector</b> of traits</td><td><code>AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H</code> = 9.8 (Network, Low complexity, no privileges, no user interaction, high impact on C/I/A)</td></tr>
+<tr><td>KEV</td><td>CISA's list of CVEs known to be exploited in the wild</td><td></td></tr>
+<tr><td>EPSS</td><td>FIRST's probability that a CVE will be exploited</td><td>0.40 = 40%</td></tr>
+<tr><td>NVD</td><td>US government database that publishes CVEs + CVSS</td><td></td></tr></table>
+<h3>How the matcher works (<code>vuln_match/matcher.py</code>, ADR-029)</h3>
+<ol>
+<li>A banner/header like <code>Server: Apache/2.4.49</code> is fingerprinted into product + version.</li>
+<li>The version is compared against CVE records by CPE version range.</li>
+<li>A matched finding gets <code>cve</code>, <code>cwe</code>, <code>cvss_score</code>, <code>cvss_vector</code> and <code>description</code> copied <b>verbatim from the record</b> (never invented). Status SUSPECTED, confidence 0.5 (0.3 if a distribution marker suggests back-ported fixes).</li>
+<li>Only CVE records that have both a score and a vector are used.</li>
+</ol>
+<div class="box warn"><b class="t">Careful</b>A version match is a <i>lead</i>, not proof. Linux distributions often back-port fixes without changing the version number, so the confidence is deliberately low. Also: the NVD, KEV and EPSS feeds in this project are currently <b>MOCKED with synthetic data</b>.</div>
+
+<h1 class="nobreak" style="page-break-before:always">A6. The attack graph</h1>
+<p>Findings alone are a list. Attackers think in <b>chains</b>. The attack-graph engine (rules version <code>v2</code>) is plain deterministic code: nodes are assets and findings, edges are "this could lead to that", found by bounded breadth-first search.</p>
+<ul>
+<li><b>Rule example:</b> missing <code>X-Frame-Options</code> → "clickjacking-assisted action".</li>
+<li><b>CVE rules:</b> <code>cve-network-unauth-*</code> fire for CVEs reachable over the network without authentication, read straight from the CVSS vector (AV:N, PR:N).</li>
+<li><b>Edge evidence level</b> is taken from the causing finding's real status: <code>verified</code> / <code>observed</code> / <code>inferred</code> / <code>potential</code>.</li>
+</ul>
+<div class="box warn"><b class="t">Two rules to say out loud</b>(1) A <code>potential</code> or <code>inferred</code> edge is <b>never</b> presented as a confirmed compromise. (2) "No path found" is <b>never</b> presented as "safe" - it only means the rules found none.</div>
+<div class="box ex"><b class="t">Example</b>In the live run, the missing X-Frame-Options finding produced exactly 1 attack path with evidence level <code>potential</code>. The dashboard draws this as a graph.</div>
+
+<h1 class="nobreak" style="page-break-before:always">A7. The risk model (<code>risk_model_v2</code>)</h1>
+<pre>v1             = severity_weight x 10  x  confidence  x  (criticality + exposure) / 2  x  graph_factor
+exploit_factor = 1.5                if the CVE is in the imported CISA KEV list
+               = 1 + 0.5 x EPSS     if an EPSS score is imported
+               = 1.0                otherwise
+risk           = clamp( v1 x exploit_factor , 0 , 10 )
+bands: >= 7.5 critical, >= 5 high, >= 2.5 medium, else low</pre>
+<ul>
+<li><b>severity_weight</b>: fixed by the scanner (the header scan says "medium" = 0.5).</li>
+<li><b>confidence</b>: 1.0 after a re-check.</li>
+<li><b>criticality / exposure</b>: how important and how reachable the asset is; target defaults (medium = 0.5 each).</li>
+<li><b>graph_factor</b>: bonus if the finding causes an attack-graph edge: <code>1 + 0.5 x evidence weight</code>; a <code>potential</code> edge weighs 0.3.</li>
+</ul>
+<div class="box ex"><b class="t">Worked example (real numbers from the live run)</b>
+HSTS missing: 5.0 x 1.0 x (0.5+0.5)/2 x 1.0 = <b>2.5</b>.<br>
+X-Frame-Options missing (causes an edge): 5.0 x 1.0 x 0.5 x 1.15 = <b>2.88</b> (graph_factor = 1 + 0.5 x 0.3 = 1.15).<br>
+<i>Illustrative only:</i> if a finding had v1 = 6.0 and its CVE were in KEV: 6.0 x 1.5 = 9.0 (critical).</div>
+<p>Properties worth quoting: deterministic, monotonic (more evidence never lowers it), every default is flagged in <code>unknowns_defaulted</code>, and <code>heuristic_not_validated: true</code> is stored in every score breakdown - the formula is a reasoned heuristic, not a validated statistical model.</p>
+<div class="box say"><b class="t">Say it</b>"Risk comes from this fixed formula, never from the AI's wording. A contextual-risk ML model was investigated and deliberately not trained, because no public data exists to train it honestly."</div>
+
+<h1 class="nobreak" style="page-break-before:always">A8. Security of the platform itself</h1>
+<table><tr><th>Control</th><th>What it does</th></tr>
+<tr><td>argon2id passwords</td><td>Slow, memory-hard hashing; stolen hashes are hard to crack</td></tr>
+<tr><td>HttpOnly + SameSite=Strict cookie sessions</td><td>JavaScript cannot read the session cookie; it is not sent on cross-site requests</td></tr>
+<tr><td>CSRF token</td><td>State-changing requests must include a token that attacker sites cannot know</td></tr>
+<tr><td>Login throttle</td><td>Slows password guessing</td></tr>
+<tr><td>Roles + central permission map</td><td>Three roles; every endpoint checks a named permission (e.g. <code>AUTHORIZATIONS_DECIDE</code>)</td></tr>
+<tr><td>Append-only audit log</td><td>Who did what; entries cannot be edited</td></tr>
+<tr><td>Immutable reports</td><td>A report is a snapshot; untrusted content is escaped</td></tr>
+<tr><td>No secrets in code/logs/fixtures</td><td>Prompts are never logged</td></tr></table>
+<h3>The guardrails to recite</h3>
+<ol style="columns:2">
+<li>Default-deny scope</li><li>Authorization checked on every call</li><li>Scope + Network Guard</li><li>Read-only by default</li><li>Validation opt-in, non-destructive only</li><li>LLM cannot create findings</li><li>LLM cannot set scores</li><li>Never fabricate evidence/CVE/CVSS</li><li>"Potential" never shown as compromise</li><li>"No path" never means "safe"</li><li>"KEV = false" never means "not exploited"</li><li>Sandbox: non-root, no network, limits</li><li>No secrets in code or logs</li></ol>
+
+<h1 class="nobreak" style="page-break-before:always">A9. Reports and the dashboard</h1>
+<p>A report is an <b>immutable snapshot</b> (JSON + Markdown) with deterministic sections plus one LLM section titled "Executive Summary (AI-generated)". That section is checked: it must cite real findings, otherwise it is rejected.</p>
+<p>The <b>dashboard</b> (React, served at <code>/dashboard</code>) has: Landing, Sign in, <b>Overview</b> (radial finding map), <b>Targets</b> and authorizations, <b>Assessments</b>, <b>Findings</b>, <b>Attack paths</b> (a drawn graph), <b>Reports</b>, <b>Audit</b>, and <b>ML Proof</b> (static numbers from the stored metrics - explained in Part B). The <code>offensivex</code> CLI offers the same actions with exit codes 0-7.</p>
+<div class="two"><div><figure><img src="s_landing.jpg"><figcaption>Fig A.2 - Landing page: "Know what an attacker could reach next." with counts (7 agents, 6 validation checks, 4 finding classes, 3 research models).</figcaption></figure></div>
+<div><figure><img src="s_overview.jpg"><figcaption>Fig A.3 - Overview: the radial map groups findings by class (CVE match, missing security headers, open ports, TLS certificate, CORS, cookie flags, web app, API) around a central count.</figcaption></figure></div></div>
+<div class="two"><div><figure><img src="s_findings.jpg"><figcaption>Fig A.4 - Findings list.</figcaption></figure></div>
+<div><figure><img src="s_assessments.jpg"><figcaption>Fig A.5 - Assessments list.</figcaption></figure></div></div>
+<p class="small">Screenshots use rehearsal/demo data (local host, demo admin account), not a real customer.</p>
+
+<h1 class="nobreak" style="page-break-before:always">A10. Cybersecurity viva questions</h1>
+<h3>What stops the AI from attacking something out of scope?</h3>
+<p>It never touches the network. It only requests a capability. Code checks that the agent is allowed that capability, then the Registry, Scope Guard and Network Guard check the target against the approved authorization - on every call. Denied calls are logged.</p>
+<h3>What if a web page contains a prompt-injection ("ignore your rules")?</h3>
+<p>Page content is fenced as untrusted data. The model's output must fit a schema. Claims are cross-checked against tool results. It cannot widen scope, use tools outside its list, create findings or set scores.</p>
+<h3>Is it really "autonomous"?</h3>
+<p>Bounded agency: the AI chooses among a small allowed toolset inside an approved scope. Humans approve the scope and can override findings.</p>
+<h3>Why is a version match only "suspected"?</h3>
+<p>Distros back-port patches, so a vulnerable-looking version may be fixed. Confidence is 0.5 (0.3 with a distro marker) until investigation/validation confirms.</p>
+<h3>Why a state machine for findings?</h3>
+<p>Arbitrary status changes would let bugs or an AI mark things confirmed without proof. Invalid transitions are rejected and tested.</p>
+<h3>Does "no attack path" mean "safe"?</h3>
+<p>No. It only means the current rules found none.</p>
+<h3>Why separation of duties?</h3>
+<p>One person cannot both request and approve permission to scan, and it leaves an audit trail.</p>
+<h3>Why at-least-once and not exactly-once execution?</h3>
+<p>A check could finish but fail before the result is recorded, so it may run twice. The design uses ids and transactional commits; it does not claim exactly-once.</p>
+<h3>What is original?</h3>
+<p>The data model and finding lifecycle with enforced transitions, scope/authorization gating, the deterministic attack graph with evidence levels, the risk model, and the leakage-controlled ML research. The agent-over-tools pattern is shared with public projects (the design doc credits Strix).</p>
+
+<!-- ================= PART B ================= -->
+<div class="divider"><div class="big">PART B</div><div class="big" style="font-size:28pt">Artificial Intelligence</div><div class="lead">The LLM agents and their limits, then the three trained models in depth: dataset, architecture, inputs and outputs, results, the dashboard graphs explained, and how inference runs.</div></div>
+
+<h1 class="nobreak" style="page-break-before:always">B0. The core, in one page (for Part B readers)</h1>
+<p>OffensiveX scans <b>authorized</b> targets. Four <b>LLM agents</b> (Recon, Vulnerability, Investigation, Validation) choose read-only tools; every call goes <b>Tool Registry → Scope Guard → Network Guard → adapter</b>. Plain code turns tool output into findings, an attack graph and a 0-10 risk score. Separately, three <b>scikit-learn models</b> trained offline on real CVE data give advisory estimates. The AI never creates findings, scores or scope.</p>
+<figure><img src="03_bounded_agent_loop.png"><figcaption>Fig B.1 - The bounded agent loop: the model proposes, code validates and executes.</figcaption></figure>
+<figure><img src="07_ml_models_overview.png"><figcaption>Fig B.2 - The ML models at a glance (a fourth, contextual risk, was not trained).</figcaption></figure>
+
+<h1 class="nobreak" style="page-break-before:always">B1. The LLM agent layer</h1>
+<h3>Theory: what is an LLM agent?</h3>
+<p>A <b>large language model (LLM)</b> predicts text. An <b>agent</b> wraps it in a loop: look at the situation → decide an action → run the action → read the result → repeat. The risk: the model can be wrong, or tricked. So OffensiveX shrinks what the model is allowed to do.</p>
+<h3>How one agent step works (<code>AgentSession</code>)</h3>
+<ol>
+<li><b>Prompt:</b> a trusted part (scope, ids, the agent's job) plus an untrusted part (tool output, headers, history) wrapped in <code>&lt;untrusted_data&gt;</code> tags and clipped. Prompt cap: 60,000 characters. Prompts are never logged.</li>
+<li><b>Decision:</b> the model must answer in a Pydantic schema: a capability name + parameters. Anything else is invalid.</li>
+<li><b>Check:</b> is the capability in <i>this</i> agent's toolset? Pre-validate the request; errors are fed back to the model.</li>
+<li><b>Execute:</b> Registry → Scope Guard → Network Guard → adapter; the parsed result returns to the loop.</li>
+<li><b>Bounds:</b> a maximum number of steps; invalid output gets 2 bounded retries then the run fails; 60 s timeout; permanent errors are not retried.</li>
+</ol>
+<table><tr><th>Agent</th><th>LLM-driven?</th><th>Job</th></tr>
+<tr><td>Recon</td><td>Yes</td><td>Find what exists: DNS, HTTP probe</td></tr>
+<tr><td>Vulnerability</td><td>Yes</td><td>Pick scanners; the normalizer (code) makes findings</td></tr>
+<tr><td>Investigation</td><td>Yes</td><td>Re-check a finding, write evidence</td></tr>
+<tr><td>Validation</td><td>Yes (opt-in)</td><td>Run a pre-reviewed non-destructive check; verdict</td></tr>
+<tr><td>Attack Graph, Risk</td><td><b>No</b>, plain code</td><td>Deterministic by design</td></tr>
+<tr><td>Orchestrator</td><td>No</td><td>Sequential stage runner (no queue/retries/concurrency yet)</td></tr></table>
+<h3>Providers</h3>
+<p>The provider interface is OpenAI-compatible (httpx) plus an Anthropic provider. The current <code>.env</code> points at a Groq endpoint with model <code>openai/gpt-oss-120b</code>. Earlier verified runs used Google Gemini (<code>gemini-3.1-flash-lite</code>) and a local Ollama model tuned for an 8 GB RTX 4060. The Anthropic provider is tested with fakes only.</p>
+<div class="box warn"><b class="t">Careful (honest evidence)</b>The test suite checks agent <i>mechanics</i> with a scripted fake model. Real models were run only against local lab pages. A formal real-model evaluation on 2026-12-01 <b>did not meet its pass mark on attempt 1</b>. With the LLM disabled the agents simply do not run - there is no mock fallback in production.</div>
+<h3>Prompt-injection defence in one list</h3>
+<ul><li>Tool output = data, fenced and clipped</li><li>Output must match a schema</li><li>Capability must be in the agent's toolset</li><li>Claims cross-checked: <code>still_present</code> vs the tool; validation verdict vs the check; summary citations vs real findings</li><li>Findings and scores only from code</li></ul>
+
+<h1 class="nobreak" style="page-break-before:always">B2. ML theory in plain words</h1>
+<p>You do not need to be a mathematician. Memorise these ideas; every model in the project is built from them.</p>
+<table><tr><th>Idea</th><th>Plain explanation</th><th>Where it appears</th></tr>
+<tr><td><b>Supervised learning</b></td><td>Learn from examples that already have the right answer (a label)</td><td>All models: the label is the official CVSS score or KEV listing</td></tr>
+<tr><td><b>Regression vs classification</b></td><td>Regression predicts a number; classification predicts a category</td><td>Model 1 = regression (score), Models 2 and 3 = classification</td></tr>
+<tr><td><b>TF-IDF</b></td><td>Turns text into numbers. A word scores high if it is frequent in <i>this</i> description but rare overall. Bigrams = two-word phrases</td><td>"SQL injection" scores high; "the" scores near zero</td></tr>
+<tr><td><b>SVD (TruncatedSVD)</b></td><td>Compresses 20,000 text columns into 64 dense columns that keep the main patterns</td><td>Severity models</td></tr>
+<tr><td><b>One-hot encoding</b></td><td>Turns a category ("CWE-79") into a column of 0/1 flags</td><td>CWE, source, CVSS vector parts</td></tr>
+<tr><td><b>Gradient boosting (HGB)</b></td><td>Build many small decision trees one after another; each new tree fixes the mistakes of the previous ones. "Hist" bins numbers for speed</td><td>Severity models (200 rounds)</td></tr>
+<tr><td><b>Logistic regression</b></td><td>Weighted sum of features squeezed by a sigmoid into a 0-1 probability. Each feature has one weight you can read</td><td>Exploit model (20,362 weights)</td></tr>
+<tr><td><b>Class weights "balanced"</b></td><td>Make rare positives count more in training</td><td>Exploit model (positives are 0.3%)</td></tr>
+<tr><td><b>Calibration (isotonic)</b></td><td>Fix scores so "10%" really means about 10% of such cases happen</td><td>Exploit model</td></tr>
+<tr><td><b>Chronological split</b></td><td>Train on the past, test on the future (honest for predicting new CVEs). A 90-day <b>embargo</b> gap keeps near-neighbours apart</td><td>All three</td></tr>
+<tr><td><b>Leakage</b></td><td>The model accidentally sees the answer. Fixed by removing columns (cvss_*, kev_*) and scrubbing sentences like "exploited in the wild"</td><td>Severity and exploit</td></tr>
+<tr><td><b>Bootstrap CI</b></td><td>Resample the test set many times to show how uncertain a metric is (e.g. 95% CI 0.977-0.997)</td><td>All headline metrics</td></tr></table>
+<h3>Metrics cheat-sheet</h3>
+<table><tr><th>Metric</th><th>Meaning</th><th>Good direction</th></tr>
+<tr><td>MAE</td><td>Average absolute error in points</td><td>lower</td></tr>
+<tr><td>RMSE</td><td>Like MAE but punishes big errors more</td><td>lower</td></tr>
+<tr><td>R²</td><td>Share of variance explained (0 = no better than the average, 1 = perfect)</td><td>higher</td></tr>
+<tr><td>Precision</td><td>Of the items flagged, how many were right</td><td>higher</td></tr>
+<tr><td>Recall</td><td>Of the true items, how many were found</td><td>higher</td></tr>
+<tr><td>F1 / macro-F1</td><td>Balance of precision and recall; macro = average over classes equally</td><td>higher</td></tr>
+<tr><td>ROC-AUC</td><td>Probability a random positive outranks a random negative</td><td>higher (0.5 = chance)</td></tr>
+<tr><td>PR-AUC</td><td>Area under the precision-recall curve; <b>chance = positive rate</b></td><td>higher</td></tr>
+<tr><td>Brier score</td><td>Mean squared error of predicted probabilities</td><td>lower</td></tr>
+<tr><td>recall@k%, lift</td><td>Share of true positives inside the top k% ranked; lift = that share ÷ k</td><td>higher</td></tr></table>
+<div class="box ex"><b class="t">Example: why accuracy lies</b>If only 0.3% of CVEs are exploited, a model that says "never exploited" is 99.7% accurate and completely useless. That is why the exploit model is judged with PR-AUC, recall@k and calibration.</div>
+
+<h1 class="nobreak" style="page-break-before:always">B3. The dataset</h1>
+<table><tr><th>Item</th><th>Value</th></tr>
+<tr><td>Source</td><td>Kaggle <code>afr1ste/nvd-cve-cvss-kev-vulnerabilities-2020-2026</code> (listed CC0; not independently verified). Derived from NVD, CISA KEV, FIRST EPSS</td></tr>
+<tr><td>File</td><td><code>nvd_cve_records.parquet</code>, 41,842,471 bytes</td></tr>
+<tr><td>Size</td><td><b>201,542 rows x 106 columns</b>; snapshot date 2026-04-28</td></tr>
+<tr><td>Integrity</td><td>SHA-256 <code>01b7a22d…</code>, fingerprint <code>85bab2ed…</code></td></tr>
+<tr><td>Where it lives</td><td>Not stored on this machine; the repo holds only metadata. Training ran in Kaggle notebooks (CPU, <code>FAST_DEV=False</code>)</td></tr></table>
+<figure><img src="08_dataset_and_splits.png"><figcaption>Fig B.3 - Row accounting and chronological splits.</figcaption></figure>
+<h3>Row accounting for the severity models</h3>
+<div class="flow"><span>201,542 loaded</span><i>→</i><span>- 7,063 NVD "Rejected"</span><i>→</i><span>- 6,536 no CVSS v3.x</span><i>→</i><span class="ok"><b>187,943</b> analysis rows</span><i>→</i><span>classification drops class NONE (3 rows)</span></div>
+<h3>Splits (chronological by publication date, seed 42)</h3>
+<table><tr><th>Model</th><th>Train</th><th>Validation</th><th>Test</th></tr>
+<tr><td>Severity (70/15/15)</td><td>131,560</td><td>28,191</td><td>28,192</td></tr>
+<tr><td>Exploit (positives in brackets)</td><td>95,287 (269) 2020-01-02..2024-03-27</td><td>23,819 (83) 2024-06-25..2025-01-30</td><td>35,691 (104) 2025-04-30..2026-01-28</td></tr></table>
+<p>Exploit: 178,466 eligible CVEs after dropping those published within 90 days of the snapshot (their 90-day outcome is not known yet). Positives = 532 (≈0.30%). Gaps of 90 days separate the splits.</p>
+<div class="box ex"><b class="t">Why chronological?</b>Real use means predicting <i>future</i> CVEs from past ones. A random split flatters the model: in the experiment MAE was about 0.86 with a random split but about 1.02 chronologically. The project reports the honest (chronological) one.</div>
+<h3>Targets (labels)</h3>
+<table><tr><th>Model</th><th>Label</th></tr>
+<tr><td>Severity regressor</td><td>CVSS v3.1 base score, continuous 0-10</td></tr>
+<tr><td>Severity classifier</td><td>Band: LOW 815 / MEDIUM 12,783 / HIGH 10,899 / CRITICAL 3,694 (test counts). LOW is only about 3%</td></tr>
+<tr><td>Exploit likelihood</td><td>1 if the CVE is added to CISA KEV within 90 days of NVD publication. A 0 means "not recorded in the window", <b>not</b> "never exploited"</td></tr></table>
+
+<h1 class="nobreak" style="page-break-before:always">B4. The three trained models in depth</h1>
+<p>None of these are neural networks. "Layers" below means <b>pipeline stages</b> (a scikit-learn <code>Pipeline</code>): raw input → feature builders → final learner. This is a good point to state clearly in the viva.</p>
+<figure><img src="06_model_pipelines.png"><figcaption>Fig B.4 - Pipelines of the models.</figcaption></figure>
+
+<h2>Models 1 and 2: CVE severity (regressor + classifier)</h2>
+<p><b>Task:</b> estimate the CVSS v3.1 base score (Model 1) and the band LOW/MEDIUM/HIGH/CRITICAL (Model 2) from the <b>CVE description + CWE only</b>. The official score is a deterministic function of the vector - a random forest can rebuild it with MAE 0.0076, R² 0.998 - but that only proves the label is clean. The real question is "<i>how much severity is in the text?</i>"</p>
+<table><tr><th>Stage</th><th>Details</th></tr>
+<tr><td><b>Input (21 columns)</b></td><td><code>description_en</code> (text); <code>source_identifier</code>, <code>primary_cwe_id</code> (categories); <code>desc_length</code>, <code>desc_words</code> and <b>16 keyword flags</b> (<code>kw_rce, kw_sqli, kw_xss, kw_memory, kw_auth_bypass, kw_privesc, kw_dos, kw_traversal, kw_csrf, kw_infoleak, kw_remote, kw_local, kw_unauth, kw_auth, kw_user_interaction, kw_exploit_public</code>)</td></tr>
+<tr><td>Stage 1a - text</td><td>TfidfVectorizer (max 20,000 features, 1-2 word grams, min_df 5, sublinear tf) → TruncatedSVD to <b>64</b> dims</td></tr>
+<tr><td>Stage 1b - categories</td><td>OneHotEncoder (rare categories under 50 grouped as "infrequent")</td></tr>
+<tr><td>Stage 1c - numbers</td><td>18 numeric columns passed through unscaled (trees do not need scaling)</td></tr>
+<tr><td>Stage 2 - learner</td><td><b>HistGradientBoostingRegressor</b> / <b>HistGradientBoostingClassifier</b>: 200 rounds, max 63 leaves per tree, L2 regularisation 1.0, no early stopping, seed 42</td></tr>
+<tr><td><b>Features after preprocessing</b></td><td><b>393</b> (64 SVD + one-hot + 18 numeric)</td></tr>
+<tr><td><b>Output</b></td><td>Model 1: a number, clipped to 0-10. Model 2: a band label</td></tr>
+<tr><td>Compared against</td><td>Regression: dummy mean, Ridge (α=3), random forest, HGB. Classification: dummy prior, logistic regression, random forest, HGB. HGB selected for both</td></tr></table>
+<div class="box ex"><b class="t">Example, step by step</b>Description: "SQL injection in the login form allows remote attackers to execute arbitrary SQL commands." → TF-IDF gives weight to "sql injection" and "remote attackers" → SVD squeezes them → <code>kw_sqli = 1</code>, <code>kw_remote = 1</code>, CWE-89 one-hot → the boosted trees add up their votes → a score toward the high end and band HIGH (illustrative walk-through).</div>
+<div class="box rem"><b class="t">Why this design?</b>TF-IDF + SVD turns text into a compact form trees handle well; keyword flags inject cheap domain knowledge; HGB copes with mixed numeric/categorical data and is fast on 130k rows. <b>Leakage controls:</b> every <code>cvss_*</code>, <code>epss_*</code>, <code>kev_*</code>, <code>vuln_status</code>, <code>last_modified</code> column is dropped, and the loader rejects forbidden columns rather than coercing them.</div>
+
+<h2>Model 3: Exploit likelihood</h2>
+<p><b>Task:</b> the probability that a CVE enters CISA KEV within 90 days of publication - a proxy for "attackers use this". Prevalence ≈ <b>0.30%</b> (532 of 178,466).</p>
+<table><tr><th>Stage</th><th>Details</th></tr>
+<tr><td><b>Input (31 columns)</b></td><td>scrubbed description; CVSS v3 parts <code>c3_AV, c3_AC, c3_PR, c3_UI, c3_S, c3_C, c3_I, c3_A</code>; <code>source_identifier</code>; <code>primary_cwe_id</code>; <code>cvss3_score</code>, <code>has_cvss3</code>, <code>desc_length</code>, <code>desc_words</code>, 16 keyword flags</td></tr>
+<tr><td>Stage 1a - text</td><td>TfidfVectorizer (20,000, 1-2 grams) kept as a <b>sparse</b> matrix - no SVD, so each word keeps its own weight</td></tr>
+<tr><td>Stage 1b - categories</td><td>OneHotEncoder (min frequency 30)</td></tr>
+<tr><td>Stage 1c - numbers</td><td>median imputer → StandardScaler on 20 columns</td></tr>
+<tr><td>Stage 2 - learner</td><td><b>LogisticRegression</b> (C=3.0, class_weight balanced, 500 iterations); intercept -5.26</td></tr>
+<tr><td>Stage 3 - calibrator</td><td><b>IsotonicRegression</b> (clip out-of-bounds)</td></tr>
+<tr><td>Stage 4 - threshold</td><td>flag = calibrated probability ≥ <b>0.01003</b> (chosen on validation to reach ~80% recall)</td></tr>
+<tr><td><b>Features after preprocessing</b></td><td><b>20,362</b> (20,000 text + 362 one-hot/numeric), one weight each</td></tr>
+<tr><td><b>Output</b></td><td>A calibrated probability and a True/False flag</td></tr></table>
+<h3>Design decisions to defend</h3>
+<ul>
+<li><b>Leakage guard:</b> sentences like "exploited in the wild", "zero-day", "actively exploited" are <b>removed</b> before training, otherwise the model reads the answer. CVSS v2/v4, EPSS, KEV and date columns are forbidden.</li>
+<li><b>Metric choice:</b> PR-AUC, recall@k, lift and calibration (not accuracy).</li>
+<li><b>Calibration:</b> isotonic beat Platt on validation Brier (0.003383 vs 0.003393). Raw logistic output with balanced weights is over-confident (Brier 0.00721, worse than guessing the base rate 0.00291); calibrated Brier 0.00280.</li>
+<li><b>Threshold policy:</b> "recall target 0.8" fixed on <b>validation</b>.</li>
+<li>Tree models (random forest, HGB) were tried and scored lower on test (PR-AUC ≈ 0.03); the text logistic regression won on validation.</li>
+</ul>
+<h3>What did it learn? (largest weights; correlation, not cause)</h3>
+<div class="two"><div><b>Pushes score up:</b> vendor/product words: <i>infrastructure, windows search, zimbra, ivanti, ios, in v8, environment variables</i>; CNA <code>secure@citrix.com</code></div>
+<div><b>Pushes score down:</b> <i>tvos, watchos, server spoofing, component elevation</i>; CWE-269, CWE-73; <code>AV:P</code> (physical access); <code>kw_csrf</code>; CNA <code>ics-cert@hq.dhs.gov</code></div></div>
+<div class="box warn"><b class="t">Careful</b>Much of the signal is "<i>which vendors/products get exploited</i>". That is real but drifts over time and is not a causal property of a bug. That is exactly why the model is advisory and EXPERIMENTAL.</div>
+
+<h2>Model 4: contextual risk prioritisation - <u>not trained</u></h2>
+<p>Notebook 03's suitability gate <b>failed</b>: public data contains no asset criticality, environment outcomes or analyst priorities. No model was trained and no result exists. Risk stays the deterministic <code>risk_model_v2</code>. Training on synthetic labels would only teach the model our own formula. <b>Refusing to fake a model is a strength - say so.</b></p>
+
+<h1 class="nobreak" style="page-break-before:always">B5. Results</h1>
+<h2>Severity models (test set, chronological, 28,192 CVEs)</h2>
+<table><tr><th>Metric</th><th>Model</th><th>Baseline (dummy)</th></tr>
+<tr><td>MAE (points)</td><td><b>0.987</b> (95% CI 0.977-0.997)</td><td>1.436</td></tr>
+<tr><td>RMSE / R²</td><td>1.328 / <b>0.407</b></td><td></td></tr>
+<tr><td>Within ±0.5 points / right band</td><td>37.4% / 64.5%</td><td></td></tr>
+<tr><td>Classifier macro-F1</td><td><b>0.519</b> (CI 0.512-0.526)</td><td>0.156</td></tr>
+<tr><td>Accuracy / balanced accuracy</td><td>0.624 / 0.569</td><td></td></tr>
+<tr><td>ROC-AUC (one-vs-rest macro) / PR-AUC</td><td>0.829 / 0.567</td><td></td></tr>
+<tr><td>Per-class F1 L / M / H / C</td><td>0.157 / 0.710 / 0.595 / 0.484</td><td></td></tr></table>
+<p>Permutation importance (how much MAE grows when one feature is shuffled): description text 0.332, primary CWE 0.112, kw_sqli 0.066, kw_xss 0.052, kw_rce 0.050, kw_remote 0.043.</p>
+<div class="box warn"><b class="t">Read honestly</b>Better than the baseline, but R² 0.41 means text explains under half the variance. LOW is about 3% of rows (F1 0.157). A live probe "Minor cosmetic text issue in help page" returned 6.5 / MEDIUM. So it is an advisory estimate for CVEs with no official score, never a replacement for the calculator.</div>
+<h2>Exploit likelihood (test set, 104 positives)</h2>
+<table><tr><th>Metric</th><th>Value</th></tr>
+<tr><td>PR-AUC</td><td><b>0.0775</b> (CI 0.046-0.125); chance 0.0029; rank-by-CVSS-only 0.0121</td></tr>
+<tr><td>ROC-AUC</td><td>0.915 (CI 0.888-0.933)</td></tr>
+<tr><td>At threshold 0.01003</td><td>TP 75, FP 2,695, FN 29, TN 32,892 → recall <b>0.721</b>, precision <b>0.027</b>, 7.8% of CVEs flagged</td></tr>
+<tr><td>recall @ top 1 / 2 / 5 / 10 %</td><td>0.23 / 0.375 / 0.54 / 0.74 (lift 23x in the top 1%)</td></tr></table>
+<div class="box say"><b class="t">Say it</b>"PR-AUC is about 27 times better than chance but low in absolute terms. At precision 2.7% it is a <i>triage ordering tool</i>: review the top 7.8% first and you catch about 72% of the CVEs that later become KEV. It is not a detector. EPSS, a stronger reference, scores 0.244 (hindsight-contaminated)."</div>
+
+<h1 class="nobreak" style="page-break-before:always">B6. The ML graphs on the dashboard, explained</h1>
+<p>The dashboard's <b>ML Proof</b> page shows static numbers copied from the stored training outputs (run 2026-10-14). It does not call the models. Below, each graph: <b>what it shows</b>, <b>how to read it</b>, <b>what it tells us</b>.</p>
+<div class="box rem"><b class="t">Reading cheat-sheet</b>
+<b>Confusion matrix:</b> rows = truth, columns = prediction; the diagonal is correct. <b>ROC curve:</b> true-positive rate vs false-positive rate; the diagonal is chance. <b>Precision-recall curve:</b> precision as you demand more recall; the chance line equals the positive rate. <b>Reliability diagram:</b> predicted probability vs observed frequency; the diagonal is perfect. <b>Gain curve:</b> share of true positives found when you review the top k%.</div>
+
+<h2>1. Severity band: confusion matrix</h2>
+<figure><img src="c1_severity_confusion.png" style="max-width:62%"><figcaption>Fig B.5 - Redrawn from the dashboard's data. Numbers are counts (row %).</figcaption></figure>
+<p><b>Shows:</b> for each official band (rows), where the model put the CVE (columns). <b>Reading:</b> the diagonal (284 + 8,660 + 6,085 + 2,554 = 17,583 correct of 28,192 = <b>62.4%</b>, which matches the stored accuracy). MEDIUM is the biggest class and is classified best. Most mistakes land in a <b>neighbouring</b> band (HIGH↔MEDIUM, HIGH↔CRITICAL), the kind of error a human would also make from text alone.</p>
+<div class="box warn"><b class="t">Careful</b>This matrix was transcribed from a training plot. Its diagonal reproduces the stored accuracy, but the LOW recall implied here (284/815 = 0.35) is higher than the stored per-class report (0.156). If asked, say "I trust the stored metrics table for per-class numbers; the matrix is a transcription from the plot".</div>
+
+<h2>2. Severity bands: precision, recall, F1</h2>
+<table><tr><th>Band</th><th>Precision</th><th>Recall</th><th>F1</th><th>Test support</th></tr>
+<tr><td>LOW</td><td>0.157</td><td>0.156</td><td>0.157</td><td>815</td></tr><tr><td>MEDIUM</td><td>0.762</td><td>0.665</td><td>0.710</td><td>12,783</td></tr>
+<tr><td>HIGH</td><td>0.640</td><td>0.555</td><td>0.595</td><td>10,899</td></tr><tr><td>CRITICAL</td><td>0.374</td><td>0.687</td><td>0.484</td><td>3,694</td></tr></table>
+<p><b>Tells us:</b> MEDIUM scores best because it is the biggest class. LOW (3% of data) is nearly unlearnable here. CRITICAL has good recall (0.69) but low precision: the model over-calls CRITICAL, which is the safer error for triage.</p>
+
+<h2>3 and 4. Severity bands: ROC curves and precision-recall curves</h2>
+<p><b>Shows:</b> one curve per band against the rest. Macro ROC-AUC = <b>0.829</b>. <b>Reading:</b> curves bowing toward the top-left are good; LOW and HIGH are the weakest. In the PR plot the prevalence (0.03 LOW, 0.45 MEDIUM, 0.39 HIGH, 0.13 CRITICAL) is each curve's baseline, so LOW's curve collapses because its baseline is tiny. <b>Tells us:</b> the model ranks bands decently overall but cannot resolve rare classes.</p>
+
+<h2>5. Severity regression: MAE by model, tuning, and by year</h2>
+<figure><img src="c4_brier_and_models.png"><figcaption>Fig B.6 - Right: severity regression MAE by model. Left: exploit-model Brier score (see graph 11).</figcaption></figure>
+<p><b>Shows:</b> average point error of four candidates. Dummy (always predict the mean) is 1.436. The selected HGB is 1.021 in this table, <b>Ridge is marginally better (1.019)</b> and the random forest is 1.038. <b>Careful:</b> the model-selection table differs slightly from the headline 0.987 in <code>metrics.json</code>; the dashboard itself notes the files do not fully reconcile. HGB was chosen after tuning on validation (learning rate 0.1, 63 leaves, validation MAE 0.908).</p>
+<figure><img src="c5_tuning_and_years.png"><figcaption>Fig B.7 - Left: exploit-model tuning. Right: severity MAE by test year.</figcaption></figure>
+<p><b>MAE by year (2024 / 2025 / 2026 = 0.975 / 0.965 / 0.985):</b> the error is stable across three separate test windows trained only on earlier data, so the model is not just memorising one era.</p>
+
+<h2>6. What the severity model leans on (permutation importance)</h2>
+<figure><img src="09_severity_feature_importance.png" style="max-width:75%"><figcaption>Fig B.8 - Top features by MAE increase when shuffled (from the Kaggle run).</figcaption></figure>
+<p><b>Reading:</b> longer bar = the model depends on it more. The description text (0.332) dominates, then CWE (0.112), then keyword flags for SQL injection, XSS, RCE and "remote". <b>Tells us:</b> the model learned what an analyst would expect: injection, XSS, code-execution and remote wording signal severity.</p>
+
+<h2>7. Exploit likelihood vs chance, and the PR-AUC interval</h2>
+<p><b>Shows:</b> a PR-AUC bar of 0.0775 with a whisker (95% bootstrap CI 0.046-0.125) and a dashed chance line at 0.0029. <b>Tells us:</b> even the lower end of the interval is far above chance, so the skill is real; the interval is wide because there are only 104 test positives.</p>
+
+<h2>8. Exploit likelihood: ROC and precision-recall curves</h2>
+<figure><img src="10_exploit_precision_recall.png" style="max-width:72%"><figcaption>Fig B.9 - Exploit model precision-recall curve (from the Kaggle run).</figcaption></figure>
+<p><b>ROC-AUC 0.915 looks excellent</b> but hides the false alarms because there are about 35,000 negatives. <b>The PR curve is the honest view:</b> precision falls fast as recall rises; at the chosen point (recall 0.72) precision is 0.027. Always read the two curves together.</p>
+
+<h2>9. Exploit likelihood: confusion matrix at the chosen threshold</h2>
+<figure><img src="c2_exploit_confusion.png" style="max-width:58%"><figcaption>Fig B.10 - Operating point on the test set.</figcaption></figure>
+<p>Of 104 later-KEV CVEs the model catches <b>75</b> and misses 29 (recall 0.72). To do that it also flags <b>2,695</b> CVEs that were not exploited (precision 0.027). Total flagged: 2,770 = 7.8% of 35,691.</p>
+
+<h2>10. Exploit likelihood: reliability diagram</h2>
+<p><b>Shows:</b> predicted probability (x) against how often it really happened (y). <b>Reading:</b> the raw model over-states risk: it predicted about 0.097 but only 0.017 actually happened. After isotonic calibration, fitted on validation, the points follow the diagonal. <b>Careful:</b> eight quantile bins and 104 positives, so the uncertainty is wide.</p>
+
+<h2>11. Exploit likelihood: calibration error (Brier score)</h2>
+<p>See Fig B.6 (left). Always predicting the base rate: 0.002905. Raw model: <b>0.007209</b> (worse than the constant!). Calibrated: <b>0.002801</b> - a small gain. <b>Tells us:</b> calibration was necessary to make the probabilities mean anything; the ranking gain is modest.</p>
+
+<h2>12. Exploit likelihood: threshold curves</h2>
+<p><b>Shows:</b> recall and precision as the threshold moves. Raising the threshold gives higher precision but lower recall. The run chose 0.010 on validation to reach about 80% recall; on test it gave <b>0.72</b>. The validation-to-test gap is shown, not hidden.</p>
+
+<h2>13. Exploit likelihood: gain curve</h2>
+<figure><img src="c3_gain_curve.png" style="max-width:62%"><figcaption>Fig B.11 - Share of the 104 later-KEV CVEs found in the top k% of the ranking.</figcaption></figure>
+<p><b>Reading:</b> the top 1% finds <b>23%</b> of exploited CVEs, the top 5% finds 54%, the top 10% finds 74%. Ranking by CVSS alone finds only 9% / 15% / 34% (top 1 / 5 / 10%), and the dummy about 1% / 2% / 7%. <b>Tells us:</b> the model is a genuinely better ordering than the severity score for deciding what to look at first.</p>
+
+<h2>14. Exploit likelihood: change over time (recall at a 5% review budget, by quarter)</h2>
+<p><b>Tells us:</b> performance is <b>not steady</b>. Q4 2025 and Q1 2026 are weaker, and Q1 2026 has only 9 positives. This is the drift warning: attacker focus changes, so the model needs re-validation over time.</p>
+
+<h2>15. Exploit likelihood: validation curve (tuning)</h2>
+<p>See Fig B.7 (left). The text model peaks at regularisation <b>C = 3</b> (validation PR-AUC 0.069); structured features alone stay near 0.035. <b>Tells us:</b> the description text carries most of the signal, which is why a text model was chosen.</p>
+
+<h1 class="nobreak" style="page-break-before:always">B7. How inference works</h1>
+<figure><img src="05_ml_train_to_inference.png"><figcaption>Fig B.12 - From offline training to a live advisory response.</figcaption></figure>
+<p>Entry point: <code>ml_advisory.service.get_advisories(cve, description, cvss_vector, cwe)</code>, exposed as <code>GET /api/v1/findings/{id}/ml-advisory</code>.</p>
+<ol>
+<li><b>Gate:</b> returns an empty list unless <code>ML_ADVISORY_ENABLED</code> is true (default <b>false</b>), the id matches <code>CVE-YYYY-N{4+}</code>, and a non-empty description exists.</li>
+<li><b>Which model runs:</b>
+<ul><li>Finding has <b>no CVSS vector</b> → the severity regressor (score, clipped 0-10) and classifier (band) run <i>and</i> the exploit model runs.</li>
+<li>Finding <b>has a vector</b> → the severity models are <b>skipped</b> (the official calculator is authoritative); only the exploit model runs.</li></ul></li>
+<li><b>Safe loading (first call only, then cached):</b> a <code>.joblib</code> file is a pickle (can run code), so it loads only if its <b>SHA-256 equals an operator-pinned value</b>, scikit-learn major.minor equals the training version (1.6.x), the schema name/version matches, and the artifact is not a <code>fast_dev</code> build. Any failure → "no advisory" plus a log warning; the request never fails.</li>
+<li><b>Input preparation</b> (<code>ml_advisory/features.py</code>) is a port of the notebooks' <code>prepare_inputs</code>, so training and serving cannot drift. Forbidden columns raise an error. CWE must match <code>CWE-\d+</code> or <code>NVD-CWE-(noinfo|Other)</code>. For the exploit model: parse the vector, compute the official CVSS v3 score if absent, scrub exploitation sentences, add length and 16 keyword flags.</li>
+<li><b>Predict:</b> severity → <code>Pipeline.predict</code>. Exploit → <code>predict_proba[:,1]</code> → isotonic calibrator → compare to threshold 0.01003.</li>
+<li><b>Response envelope:</b> <code>is_estimate: true</code>, model id and versions, artifact SHA, training-dataset fingerprint, <code>degraded_inputs</code> (e.g. <code>source_identifier</code> is never supplied, so it is "unknown"), an <code>estimate_meaning</code> text, <code>known_exploited_check: "not_performed"</code>, and a pointer to the model card.</li>
+<li><b>Hard rule:</b> nothing here reads or writes <code>Finding.severity</code>, <code>cvss_score</code>, <code>status</code>, <code>risk_score</code>, evidence or graph state.</li>
+</ol>
+<p>Measured latency (venv, scikit-learn 1.6.1): 3.96 s cold load, about 55-400 ms warm.</p>
+<div class="box ex"><b class="t">Worked example (illustrative values, not a real CVE)</b>A finding has a CVE id and description but no CVSS vector. The endpoint returns: a severity score such as 7.8 with band HIGH (regressor + classifier), plus an exploit probability such as 0.004 and flag = false (below 0.01003) - each labelled an estimate with model version and checksum.</div>
+<div class="box warn"><b class="t">Integration status - be accurate</b>
+<ul><li>The advisory is <b>not</b> called inside the assessment pipeline, the report builder, the CLI or the dashboard. It is wired and tested as an endpoint and service only (unit + integration tests).</li>
+<li>The only code that sets <code>Finding.cve</code> is the version matcher, which keeps only CVEs that have a score <i>and</i> a vector. So the <b>severity models have no reachable path from a scan today</b>; only the exploit model can fire. The severity models are reached by calling the service/endpoint on a finding with a CVE and description but no vector.</li>
+<li>Natural next step: create findings for CVEs published without a score and attach the ML estimate - exactly the case the regressor was built for.</li>
+<li><b>Demo caution:</b> run <code>uvicorn</code> from <code>backend/.venv</code>. Under the global Python (scikit-learn 1.3.2) the loader refuses the artifacts and every advisory returns an empty list.</li></ul></div>
+
+<h1 class="nobreak" style="page-break-before:always">B8. Limits and honest caveats</h1>
+<ul>
+<li>Only 269 / 83 / 104 positives per split → wide confidence intervals.</li>
+<li>Exploit features use NVD state "as of the snapshot"; scores can be added after publication (a residual leakage risk).</li>
+<li>CVEs listed in KEV <i>before</i> publication count as positives (unpredictable by construction).</li>
+<li><code>model_comparison.csv</code> shows PR-AUC 0.097 (CI 0.055-0.151) for the raw logistic model vs 0.0775 for the calibrated bundle; the intervals overlap heavily. A plausible reason is that isotonic regression is a step function, so it creates ties among scores which can slightly hurt ranking metrics. <b>That is plausible, not traced - say exactly that.</b></li>
+<li>No out-of-time re-validation, no stakeholder threshold sign-off, no security review of the loader. Model cards: <b>EXPERIMENTAL</b>, "not for production".</li>
+<li>The notebooks contain no saved cell outputs; results live in <code>artifacts/ml-research/</code> (git-ignored) and <code>backend/models/*/metrics.json</code>. The stored metrics match the Kaggle output byte for byte and the three <code>.joblib</code> SHA-256s match the pinned values - verified. Training could not be reproduced on this machine (dataset absent).</li>
+</ul>
+
+<h1 class="nobreak" style="page-break-before:always">B9. AI viva questions</h1>
+<h3>Why not just use the CVSS calculator instead of a regressor?</h3><p>We do whenever a vector exists - the service skips the regressor then. The regressor is for CVEs published without a score. Honest caveat: today's matcher only creates findings for scored CVEs, so wiring it to unscored CVEs is the next step.</p>
+<h3>Why a chronological split?</h3><p>Production predicts future CVEs from past ones; random splits leak era-specific wording. MAE ≈ 1.02 chronological vs 0.86 random in the experiment. We report the honest one.</p>
+<h3>Why PR-AUC and not accuracy/ROC-AUC?</h3><p>With 0.3% positives, "never" is 99.7% accurate, and ROC-AUC (0.915) is flattered by the huge negative class. PR-AUC (0.0775 vs chance 0.0029) shows real but modest skill.</p>
+<h3>Why isotonic calibration?</h3><p>Balanced class weights inflate probabilities (raw Brier 0.0072, worse than the base rate). Isotonic is monotonic, non-parametric and won on validation Brier over Platt. Side effect: many low scores map to exactly 0.0, which means "below the model's resolution", not "safe".</p>
+<h3>Why a recall-target threshold?</h3><p>For triage, missing a later-exploited CVE costs more than reviewing extra ones. Chosen on validation (recall 0.8); on test recall was 0.72 - the gap is shown.</p>
+<h3>How do you prevent leakage?</h3><p>Drop cvss_*/epss_*/kev_*/vuln_status/last_modified (severity); scrub exploitation sentences (exploit); 90-day embargo between splits; drop CVEs within one horizon of the snapshot; the serving code rejects forbidden columns.</p>
+<h3>Why did notebook 03 train nothing?</h3><p>The suitability gate found no contextual labels publicly. Training on synthetic labels would only learn our own formula.</p>
+<h3>Why is ML advisory-only?</h3><p>R² 0.41 and precision 2.7% are triage-grade. Scores come from the deterministic Risk Agent; the contract forbids ML from touching severity, risk_score or status.</p>
+<h3>What did the exploit model actually learn?</h3><p>Mostly which vendors/products get exploited (Citrix, Ivanti, Zimbra, Windows components) and which do not (tvOS, watchOS, ICS advisories). A useful prior that will drift.</p>
+<h3>Are these deep-learning models?</h3><p>No. Gradient-boosted trees and logistic regression on TF-IDF features. They suit tabular + text features of this size, and are explainable and fast on CPU.</p>
+<h3>How reliable is the LLM layer?</h3><p>Reliability comes from limits, not from trusting the model: schema-validated output, bounded steps, cross-checks, and no authority over data. A formal real-model evaluation missed its pass mark once - a stated limitation.</p>
+
+<!-- ================= GLOSSARY ================= -->
+<div class="divider"><div class="big">G</div><div class="big" style="font-size:28pt">Glossary and honest status</div></div>
+<h1 class="nobreak" style="page-break-before:always">Glossary (A to Z)</h1>
+<table><tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Advisory</td><td>An ML estimate shown separately, never authoritative</td></tr>
+<tr><td>Agent</td><td>An LLM in a decision loop with a limited toolset</td></tr>
+<tr><td>Attack graph</td><td>Findings linked into possible attack chains</td></tr>
+<tr><td>Authorization</td><td>Written, approved, expiring permission to test a target within a scope</td></tr>
+<tr><td>Bounded agency</td><td>AI may choose tools but not scope, findings or scores</td></tr>
+<tr><td>Calibration</td><td>Making predicted probabilities match real frequencies</td></tr>
+<tr><td>CPE / CVE / CWE / CVSS</td><td>Product name / vulnerability ID / weakness type / severity score</td></tr>
+<tr><td>CSRF</td><td>Tricking a logged-in browser into sending an unwanted request</td></tr>
+<tr><td>Clickjacking</td><td>Invisible-frame trick to make users click; stopped by X-Frame-Options</td></tr>
+<tr><td>Embargo</td><td>Gap between train/test periods to avoid near-duplicate leakage</td></tr>
+<tr><td>EPSS</td><td>Probability a CVE will be exploited</td></tr>
+<tr><td>Evidence</td><td>Recorded proof for a finding</td></tr>
+<tr><td>Finding</td><td>A recorded likely vulnerability with a status</td></tr>
+<tr><td>HGB</td><td>HistGradientBoosting, a fast boosted-trees learner</td></tr>
+<tr><td>KEV</td><td>CISA Known Exploited Vulnerabilities list</td></tr>
+<tr><td>Leakage</td><td>The model sees the answer during training</td></tr>
+<tr><td>LLM</td><td>Large language model</td></tr>
+<tr><td>Normalizer</td><td>Deterministic code that creates findings from tool output</td></tr>
+<tr><td>Prompt injection</td><td>Hostile text trying to give the model new orders</td></tr>
+<tr><td>Scope Guard / Network Guard</td><td>Code that checks target and IP on every tool call</td></tr>
+<tr><td>TF-IDF / SVD</td><td>Text to numbers / compression of those numbers</td></tr>
+<tr><td>Tool Registry</td><td>The single list of tools; the only door to the network</td></tr></table>
+
+<h2>Honest status table</h2>
+<table><tr><th>Area</th><th>Status</th></tr>
+<tr><td>Backend tests</td><td>Latest recorded full run: <b>2,487 passed, 1 skipped, 3 deselected, 1 xfailed</b> (2026-12-01); ruff and mypy clean. Recorded in the status doc, not re-run for this guide</td></tr>
+<tr><td>Real LLM behaviour</td><td>Demonstrated on local lab pages; formal evaluation missed its pass mark on attempt 1; Anthropic provider never run</td></tr>
+<tr><td>NVD / KEV / EPSS feeds</td><td><b>MOCKED</b> (synthetic)</td></tr>
+<tr><td>AWS checks</td><td><b>MOCKED</b>, never run on real AWS</td></tr>
+<tr><td>ML models</td><td>Real training on real data; modest; <b>EXPERIMENTAL</b>; not wired into the live pipeline</td></tr>
+<tr><td>Notebook 03</td><td>Trained nothing, by design</td></tr>
+<tr><td>Dashboard</td><td>Type check, 46 component tests, production build; seen in a browser on real runs. No end-to-end test suite</td></tr>
+<tr><td>Last demo rehearsal</td><td>Passed with a local model: 3 findings confirmed, risk 3.75 / 2.5 / 2.5, scan 313 s</td></tr>
+<tr><td>Orchestrator</td><td>Sequential, in-process; no queue, retries or concurrency (PARTIAL)</td></tr></table>
+<div class="box say"><b class="t">Final tip</b>If you are asked something you are not sure about, answer with the status words: IMPLEMENTED, TESTED, VERIFIED, EXPERIMENTAL or MOCKED. Saying "that part is mocked / experimental" confidently scores better than guessing.</div>
+</body></html>

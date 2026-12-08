@@ -43,13 +43,21 @@ SYSTEM_PROMPT = (
 )
 
 
+# A provider may say how long a rate limit lasts (Retry-After). We wait that long, but
+# never more than this: a longer hint is a daily quota, which waiting here cannot fix.
+_MAX_RETRY_AFTER_SECONDS = 60.0
+
+
 class TransientLLMError(Exception):
     """Worth retrying: timeout, connection failure, rate limit, 5xx."""
 
-    def __init__(self, kind: str, status: int | None = None) -> None:
+    def __init__(
+        self, kind: str, status: int | None = None, retry_after: float | None = None
+    ) -> None:
         super().__init__(kind)
         self.kind = kind
         self.status = status
+        self.retry_after = retry_after
 
 
 class PermanentLLMError(Exception):
@@ -112,14 +120,16 @@ class StructuredProvider:
         attempts = 1 + self._max_retries
         last_kind = "unknown"
         malformed = False
+        retry_after: float | None = None
 
         for attempt in range(1, attempts + 1):
             started = time.monotonic()
+            retry_after = None
             try:
                 completion = self._complete(prompt, json_schema, schema.__name__)
                 result = schema.model_validate(completion.data)
             except TransientLLMError as exc:
-                last_kind, malformed = exc.kind, False
+                last_kind, malformed, retry_after = exc.kind, False, exc.retry_after
                 self._log_failure(attempt, attempts, started, exc.kind, exc.status)
             except PermanentLLMError as exc:
                 self._log_failure(attempt, attempts, started, exc.kind, exc.status)
@@ -146,7 +156,11 @@ class StructuredProvider:
                 return result
 
             if attempt < attempts:
-                self._sleep(min(0.5 * 2 ** (attempt - 1), 8.0))
+                delay = min(0.5 * 2 ** (attempt - 1), 8.0)
+                if retry_after:
+                    # A rate limit that resets in 40 s is not helped by retrying in 0.5 s.
+                    delay = max(delay, min(retry_after, _MAX_RETRY_AFTER_SECONDS))
+                self._sleep(delay)
 
         if malformed:
             raise LLMOutputError(
